@@ -1,0 +1,1 @@
+{"content":"Express v5 natively forwards rejected async promises to error middleware, makes req.query a read-only getter, sets req.body to undefined when no parser runs, requires named wildcards in path-to-regexp v8, and retains port in req.host.","source":"web","provider":"websearch","confidence":"MEDIUM","fetched_at":"2026-12-24T19:38:21.680Z","ttl":86400000,"kind":"web"}

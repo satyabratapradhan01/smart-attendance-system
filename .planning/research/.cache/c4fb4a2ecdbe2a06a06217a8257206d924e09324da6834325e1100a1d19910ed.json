@@ -1,0 +1,1 @@
+{"content":"csv-stringify 6.9.0 ships native ESM/TypeScript exports (csv-stringify/sync) and built-in escape_formulas: true to mitigate OWASP CSV/formula injection, outperforming @json2csv/plainjs 7.0.8 which requires manual formula sanitization.","source":"web","provider":"websearch","confidence":"MEDIUM","fetched_at":"2026-12-24T19:39:58.893Z","ttl":86400000,"kind":"web"}

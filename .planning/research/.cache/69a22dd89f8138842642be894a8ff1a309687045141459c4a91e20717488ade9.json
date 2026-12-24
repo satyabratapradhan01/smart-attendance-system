@@ -1,0 +1,1 @@
+{"content":"@yudiel/react-qr-scanner 2.6.0 natively supports React 19 and bundles barcode-detector (zxing-wasm) + webrtc-adapter for cross-browser iOS Safari fallback, unlike legacy react-qr-reader (React 16/17 only) or imperative html5-qrcode.","source":"web","provider":"websearch","confidence":"MEDIUM","fetched_at":"2026-12-24T19:39:58.600Z","ttl":86400000,"kind":"docs"}

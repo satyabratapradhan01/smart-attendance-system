@@ -1,0 +1,1 @@
+{"content":"Express 5 natively catches rejected promises in async route handlers and middleware and forwards them to the 4-argument errorHandler(err, req, res, next) registered last in app.ts, eliminating express-async-handler wrappers.","source":"web","provider":"websearch","confidence":"MEDIUM","fetched_at":"2026-12-24T19:38:17.601Z","ttl":86400000,"kind":"docs"}

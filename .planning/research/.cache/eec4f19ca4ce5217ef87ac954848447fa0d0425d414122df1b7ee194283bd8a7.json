@@ -1,0 +1,1 @@
+{"content":"vitest 5.1.2 supports Vite 8 and NodeNext ESM natively across both backend (with supertest 7.3.2 + mongodb-memory-server 12.1.0) and frontend (with @testing-library/react 16.3.3, @testing-library/jest-dom 8.0.0, jsdom 31.3.0).","source":"web","provider":"websearch","confidence":"MEDIUM","fetched_at":"2026-12-24T19:39:59.037Z","ttl":86400000,"kind":"web"}
