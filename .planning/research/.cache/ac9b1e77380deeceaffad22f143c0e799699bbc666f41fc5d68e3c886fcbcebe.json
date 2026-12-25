@@ -1,1 +1,0 @@
-{"content":"socket.io-client 4.8.4 matches backend socket.io ^4.8.4. Pair with cookie 2.0.2 (built-in TS types; @types/cookie deprecated) on backend to parse socket.handshake.headers.cookie in io.use() JWT auth middleware.","source":"web","provider":"websearch","confidence":"MEDIUM","fetched_at":"2026-12-24T19:39:58.747Z","ttl":86400000,"kind":"docs"}
