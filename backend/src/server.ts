@@ -1,14 +1,21 @@
-// import app from "./app.js";
-// import dotenv from "dotenv";
+import "dotenv/config";
+import app from "./app.js";
+import { env } from "./config/env.js";
 
-// dotenv.config();
+const server = app.listen(env.PORT, () => {
+  console.log(`Server running on port ${env.PORT}`);
+});
 
-// const PORT = process.env.PORT || 5000;
+function shutdown(signal: string): void {
+  console.log(`Received ${signal}, shutting down server...`);
+  server.close((err) => {
+    if (err) {
+      console.error("Error while closing server:", err.message);
+      process.exit(1);
+    }
+    process.exit(0);
+  });
+}
 
-// app.listen(PORT, () => {
-//   console.log(`Server running on port ${PORT}`);
-// });
-
-let a : string = "satya";
-
-console.log("HELLO " + a);
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
