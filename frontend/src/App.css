@@ -182,3 +182,94 @@
     border-right-color: var(--border);
   }
 }
+
+.health-card {
+  width: min(460px, 100%);
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--social-bg);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-sizing: border-box;
+
+  .counter {
+    margin-bottom: 0;
+    align-self: flex-start;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  }
+}
+
+.health-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.health-title {
+  font-weight: 600;
+  color: var(--text-h);
+}
+
+.health-badge {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.health-badge--loading {
+  color: var(--text);
+  background: var(--code-bg);
+}
+
+.health-badge--healthy {
+  color: #15803d;
+  background: rgba(21, 128, 61, 0.12);
+  border-color: rgba(21, 128, 61, 0.4);
+}
+
+.health-badge--error {
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.12);
+  border-color: rgba(185, 28, 28, 0.4);
+}
+
+.health-details {
+  margin: 0;
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+
+  & > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  dt {
+    color: var(--text);
+  }
+
+  dd {
+    margin: 0;
+    font-family: var(--mono);
+    color: var(--text-h);
+    text-align: right;
+  }
+}
+
+.health-error {
+  font-size: 15px;
+  color: #b91c1c;
+}
