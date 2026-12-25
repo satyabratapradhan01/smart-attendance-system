@@ -1,0 +1,279 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum SessionStatus {
+  ACTIVE
+  CLOSED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  EXCUSED
+}
+
+enum MarkedBySource {
+  QR_SCAN
+  TEACHER_OVERRIDE
+}
+
+enum NotificationType {
+  INFO
+  WARNING
+  ALERT
+}
+
+model Branch {
+  id        String   @id @default(cuid())
+  name      String
+  code      String   @unique
+  address   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  departments        Department[]
+  classGroups        ClassGroup[]
+  users              User[]
+  subjects           Subject[]
+  enrollments        Enrollment[]
+  attendanceSessions AttendanceSession[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  otpCodes           OtpCode[]
+
+  @@map("branches")
+}
+
+model Department {
+  id        String   @id @default(cuid())
+  branchId  String
+  name      String
+  code      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  branch      Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  classGroups ClassGroup[]
+  users       User[]
+  subjects    Subject[]
+
+  @@unique([branchId, code])
+  @@index([branchId])
+  @@map("departments")
+}
+
+model ClassGroup {
+  id           String   @id @default(cuid())
+  branchId     String
+  departmentId String
+  name         String
+  semester     Int
+  academicYear String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  department         Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  students           User[]
+  subjects           Subject[]
+  attendanceSessions AttendanceSession[]
+
+  @@unique([branchId, name, academicYear])
+  @@index([branchId, departmentId])
+  @@map("class_groups")
+}
+
+model User {
+  id            String    @id @default(cuid())
+  branchId      String
+  email         String    @unique
+  passwordHash  String
+  fullName      String
+  role          UserRole
+  rollNumber    String?
+  employeeId    String?
+  departmentId  String?
+  classId       String?
+  boundDeviceId String?
+  deviceBoundAt DateTime?
+  isVerified    Boolean   @default(true)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  branch            Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  department        Department?         @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  classGroup        ClassGroup?         @relation(fields: [classId], references: [id], onDelete: SetNull)
+  taughtSubjects    Subject[]           @relation("TeacherSubjects")
+  enrollments       Enrollment[]
+  taughtSessions    AttendanceSession[] @relation("TeacherSessions")
+  attendanceRecords AttendanceRecord[]
+  notifications     Notification[]
+  auditLogs         AuditLog[]          @relation("ActorAuditLogs")
+  otpCodes          OtpCode[]
+
+  @@unique([branchId, rollNumber])
+  @@unique([branchId, employeeId])
+  @@index([branchId, role])
+  @@index([classId])
+  @@map("users")
+}
+
+model Subject {
+  id           String   @id @default(cuid())
+  branchId     String
+  departmentId String
+  classId      String
+  teacherId    String
+  code         String
+  name         String
+  credits      Int      @default(3)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  branch             Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  department         Department          @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  classGroup         ClassGroup          @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacher            User                @relation("TeacherSubjects", fields: [teacherId], references: [id], onDelete: Restrict)
+  enrollments        Enrollment[]
+  attendanceSessions AttendanceSession[]
+
+  @@unique([branchId, code, classId])
+  @@index([branchId, teacherId])
+  @@map("subjects")
+}
+
+model Enrollment {
+  id        String   @id @default(cuid())
+  branchId  String
+  studentId String
+  subjectId String
+  createdAt DateTime @default(now())
+
+  branch  Branch  @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  student User    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, subjectId])
+  @@index([branchId, subjectId])
+  @@map("enrollments")
+}
+
+model AttendanceSession {
+  id               String        @id @default(cuid())
+  branchId         String
+  subjectId        String
+  classId          String
+  teacherId        String
+  title            String?
+  status           SessionStatus @default(ACTIVE)
+  qrSecret         String
+  lat              Float
+  lng              Float
+  radiusMeters     Int           @default(50)
+  lateAfterMinutes Int           @default(10)
+  startedAt        DateTime      @default(now())
+  closedAt         DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  branch     Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  subject    Subject            @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup         @relation(fields: [classId], references: [id], onDelete: Cascade)
+  teacher    User               @relation("TeacherSessions", fields: [teacherId], references: [id], onDelete: Restrict)
+  records    AttendanceRecord[]
+
+  @@index([branchId, status])
+  @@index([teacherId, status])
+  @@index([subjectId, startedAt])
+  @@map("attendance_sessions")
+}
+
+model AttendanceRecord {
+  id             String           @id @default(cuid())
+  sessionId      String
+  studentId      String
+  status         AttendanceStatus @default(PRESENT)
+  markedAt       DateTime         @default(now())
+  lat            Float?
+  lng            Float?
+  distanceMeters Float?
+  deviceId       String?
+  markedBy       MarkedBySource   @default(QR_SCAN)
+  overrideReason String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  session AttendanceSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student User              @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@index([studentId, status])
+  @@map("attendance_records")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  branchId  String
+  userId    String
+  title     String
+  message   String
+  type      NotificationType @default(INFO)
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  branchId  String
+  actorId   String
+  action    String
+  targetId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  actor  User   @relation("ActorAuditLogs", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, createdAt])
+  @@map("audit_logs")
+}
+
+model OtpCode {
+  id         String    @id @default(cuid())
+  branchId   String
+  userId     String
+  email      String
+  codeHash   String
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, expiresAt])
+  @@index([branchId, userId])
+  @@map("otp_codes")
+}

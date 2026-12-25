@@ -5,6 +5,12 @@ import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 import { env } from "./config/env.js";
+import adminRouter from "./routes/admin.js";
+import attendanceRouter from "./routes/attendance.js";
+import authRouter from "./routes/auth.js";
+import exportsRouter from "./routes/exports.js";
+import notificationsRouter from "./routes/notifications.js";
+import sessionsRouter from "./routes/sessions.js";
 
 const app = express();
 
@@ -44,6 +50,13 @@ app.get("/api/health", (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/admin", adminRouter);
+app.use("/api/v1/exports", exportsRouter);
+app.use("/api/v1/notifications", notificationsRouter);
+app.use("/api/v1", sessionsRouter);
+app.use("/api/v1", attendanceRouter);
 
 const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({

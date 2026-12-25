@@ -42,6 +42,10 @@ const rawEnvSchema = z
       emptyToUndefined,
       z.string().min(32).optional(),
     ),
+    JWT_EXPIRES_IN: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().min(1).default("8h"),
+    ),
     JWT_ISSUER: z.preprocess(
       emptyToUndefined,
       z.string().trim().min(1).default("qr-attendance-api"),
@@ -50,7 +54,30 @@ const rawEnvSchema = z
       emptyToUndefined,
       z.string().trim().min(1).default("qr-attendance-client"),
     ),
-    MONGODB_URI: z.preprocess(
+    QR_HMAC_SECRET: z.preprocess(
+      emptyToUndefined,
+      z.string().min(32).optional(),
+    ),
+    DATABASE_URL: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().min(1).optional(),
+    ),
+    MAX_ACTIVE_SESSIONS_PER_BRANCH: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(100).default(4),
+    ),
+    SMTP_HOST: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    SMTP_PORT: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(1).max(65535).default(587),
+    ),
+    SMTP_USER: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    SMTP_PASS: z.preprocess(emptyToUndefined, z.string().optional()),
+    SMTP_FROM: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().default("no-reply@smartattendance.local"),
+    ),
+    GOOGLE_CLIENT_ID: z.preprocess(
       emptyToUndefined,
       z.string().trim().min(1).optional(),
     ),
@@ -71,11 +98,18 @@ const rawEnvSchema = z
           message: "JWT_SECRET is required in production",
         });
       }
-      if (!data.MONGODB_URI) {
+      if (!data.QR_HMAC_SECRET) {
         ctx.addIssue({
           code: "custom",
-          path: ["MONGODB_URI"],
-          message: "MONGODB_URI is required in production",
+          path: ["QR_HMAC_SECRET"],
+          message: "QR_HMAC_SECRET is required in production",
+        });
+      }
+      if (!data.DATABASE_URL) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["DATABASE_URL"],
+          message: "DATABASE_URL is required in production",
         });
       }
     }
@@ -88,11 +122,23 @@ export interface EnvConfig {
   readonly TRUST_PROXY: number;
   readonly JSON_BODY_LIMIT: string;
   readonly COOKIE_SECURE: boolean;
-  readonly JWT_SECRET: string | undefined;
+  readonly JWT_SECRET: string;
+  readonly JWT_EXPIRES_IN: string;
   readonly JWT_ISSUER: string;
   readonly JWT_AUDIENCE: string;
-  readonly MONGODB_URI: string | undefined;
+  readonly QR_HMAC_SECRET: string;
+  readonly DATABASE_URL: string | undefined;
+  readonly MAX_ACTIVE_SESSIONS_PER_BRANCH: number;
+  readonly SMTP_HOST: string | undefined;
+  readonly SMTP_PORT: number;
+  readonly SMTP_USER: string | undefined;
+  readonly SMTP_PASS: string | undefined;
+  readonly SMTP_FROM: string;
+  readonly GOOGLE_CLIENT_ID: string | undefined;
 }
+
+const DEV_JWT_FALLBACK = "dev-only-jwt-secret-key-at-least-32-chars";
+const DEV_QR_FALLBACK = "dev-only-qr-hmac-secret-at-least-32-chars";
 
 /**
  * Parses and validates runtime environment variables without exposing secret values in errors.
@@ -117,12 +163,20 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): EnvConfig {
     TRUST_PROXY: data.TRUST_PROXY,
     JSON_BODY_LIMIT: data.JSON_BODY_LIMIT,
     COOKIE_SECURE: data.COOKIE_SECURE ?? data.NODE_ENV === "production",
-    JWT_SECRET: data.JWT_SECRET,
+    JWT_SECRET: data.JWT_SECRET ?? DEV_JWT_FALLBACK,
+    JWT_EXPIRES_IN: data.JWT_EXPIRES_IN,
     JWT_ISSUER: data.JWT_ISSUER,
     JWT_AUDIENCE: data.JWT_AUDIENCE,
-    MONGODB_URI: data.MONGODB_URI,
+    QR_HMAC_SECRET: data.QR_HMAC_SECRET ?? DEV_QR_FALLBACK,
+    DATABASE_URL: data.DATABASE_URL,
+    MAX_ACTIVE_SESSIONS_PER_BRANCH: data.MAX_ACTIVE_SESSIONS_PER_BRANCH,
+    SMTP_HOST: data.SMTP_HOST,
+    SMTP_PORT: data.SMTP_PORT,
+    SMTP_USER: data.SMTP_USER,
+    SMTP_PASS: data.SMTP_PASS,
+    SMTP_FROM: data.SMTP_FROM,
+    GOOGLE_CLIENT_ID: data.GOOGLE_CLIENT_ID,
   };
 }
 
 export const env: EnvConfig = parseEnv();
-
