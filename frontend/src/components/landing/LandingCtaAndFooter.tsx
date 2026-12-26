@@ -190,12 +190,24 @@ export function LandingCtaAndFooter({ portalPath, isSignedIn }: LandingCtaAndFoo
               </div>
               <div>
                 <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Security
+                  Ecosystem
                 </p>
                 <ul className="mt-3 space-y-2.5 font-medium text-slate-600">
-                  <li>15s HMAC-SHA256 QR</li>
-                  <li>Device Binding</li>
-                  <li>Email OTP &amp; Google</li>
+                  <li>
+                    <a href="#features" className="hover:text-slate-950">
+                      Training Centres
+                    </a>
+                  </li>
+                  <li>
+                    <a href="#features" className="hover:text-slate-950">
+                      Batch Analytics
+                    </a>
+                  </li>
+                  <li>
+                    <a href="#roles" className="hover:text-slate-950">
+                      Role Portals
+                    </a>
+                  </li>
                 </ul>
               </div>
             </div>
