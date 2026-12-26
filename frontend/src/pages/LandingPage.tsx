@@ -7,18 +7,12 @@ import { LandingNavbar } from '../components/landing/LandingNavbar'
 import { LifecycleSection } from '../components/landing/LifecycleSection'
 import { RolesSection } from '../components/landing/RolesSection'
 import { WhyGrowSection } from '../components/landing/WhyGrowSection'
-import { useAuth } from '../context/useAuth'
+import { getRoleHomePath, useAuth } from '../context/useAuth'
 
 export function LandingPage() {
   const { user } = useAuth()
 
-  const portalPath = user
-    ? user.role === 'ADMIN'
-      ? '/admin'
-      : user.role === 'TEACHER'
-        ? '/teacher'
-        : '/student'
-    : '/login'
+  const portalPath = user ? getRoleHomePath(user.role) : '/login'
 
   const isSignedIn = Boolean(user)
 

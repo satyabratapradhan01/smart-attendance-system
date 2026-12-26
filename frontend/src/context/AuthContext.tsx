@@ -4,6 +4,20 @@ import { api } from '../lib/api'
 import { AuthContext } from './useAuth'
 import type { AuthUser } from './useAuth'
 
+interface MeResponse {
+  success: boolean
+  user: AuthUser
+  unreadNotifications: number
+}
+
+async function fetchCurrentUser(): Promise<{ user: AuthUser; unreadNotifications: number }> {
+  const res = await api.get<MeResponse>('/auth/me')
+  return {
+    user: res.data.user,
+    unreadNotifications: res.data.unreadNotifications ?? 0,
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null)
   const [unreadNotifications, setUnreadNotifications] = useState(0)
@@ -11,13 +25,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const res = await api.get<{
-        success: boolean
-        user: AuthUser
-        unreadNotifications: number
-      }>('/auth/me')
-      setUser(res.data.user)
-      setUnreadNotifications(res.data.unreadNotifications ?? 0)
+      const data = await fetchCurrentUser()
+      setUser(data.user)
+      setUnreadNotifications(data.unreadNotifications)
     } catch {
       setUser(null)
       setUnreadNotifications(0)
@@ -28,16 +38,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true
-    api
-      .get<{
-        success: boolean
-        user: AuthUser
-        unreadNotifications: number
-      }>('/auth/me')
-      .then((res) => {
+    fetchCurrentUser()
+      .then((data) => {
         if (!active) return
-        setUser(res.data.user)
-        setUnreadNotifications(res.data.unreadNotifications ?? 0)
+        setUser(data.user)
+        setUnreadNotifications(data.unreadNotifications)
       })
       .catch(() => {
         if (!active) return

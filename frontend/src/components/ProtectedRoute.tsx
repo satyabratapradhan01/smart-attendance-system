@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
-import { useAuth } from '../context/useAuth'
+import { getRoleHomePath, useAuth } from '../context/useAuth'
 import type { UserRole } from '../context/useAuth'
 
 export function ProtectedRoute({
@@ -25,9 +25,7 @@ export function ProtectedRoute({
   }
 
   if (!allowedRoles.includes(user.role)) {
-    const fallback =
-      user.role === 'ADMIN' ? '/admin' : user.role === 'TEACHER' ? '/teacher' : '/student'
-    return <Navigate to={fallback} replace />
+    return <Navigate to={getRoleHomePath(user.role)} replace />
   }
 
   return <>{children}</>

@@ -3,7 +3,7 @@ import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
 import { KeyRound, Mail } from 'lucide-react'
-import { useAuth } from '../context/useAuth'
+import { getRoleHomePath, useAuth } from '../context/useAuth'
 import { useDeviceId } from '../hooks/useDeviceId'
 import { API_ROOT_URL, api, getApiErrorMessage } from '../lib/api'
 
@@ -55,9 +55,7 @@ export function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      const dest =
-        user.role === 'ADMIN' ? '/admin' : user.role === 'TEACHER' ? '/teacher' : '/student'
-      navigate(dest, { replace: true })
+      navigate(getRoleHomePath(user.role), { replace: true })
     }
   }, [user, navigate])
 
@@ -86,13 +84,7 @@ export function LoginPage() {
           setSubmitting(true)
           void loginWithGoogle(response.credential, deviceId)
             .then((loggedIn) => {
-              const dest =
-                loggedIn.role === 'ADMIN'
-                  ? '/admin'
-                  : loggedIn.role === 'TEACHER'
-                    ? '/teacher'
-                    : '/student'
-              navigate(dest, { replace: true })
+              navigate(getRoleHomePath(loggedIn.role), { replace: true })
             })
             .catch((err) => {
               setError(getApiErrorMessage(err, 'Google sign-in failed'))
@@ -162,13 +154,7 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       const loggedIn = await verifyOtp(email, otp, deviceId)
-      const dest =
-        loggedIn.role === 'ADMIN'
-          ? '/admin'
-          : loggedIn.role === 'TEACHER'
-            ? '/teacher'
-            : '/student'
-      navigate(dest, { replace: true })
+      navigate(getRoleHomePath(loggedIn.role), { replace: true })
     } catch (err) {
       setError(getApiErrorMessage(err, 'Invalid or expired OTP'))
     } finally {
@@ -183,13 +169,7 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       const loggedIn = await loginWithGoogle(googleIdToken.trim(), deviceId)
-      const dest =
-        loggedIn.role === 'ADMIN'
-          ? '/admin'
-          : loggedIn.role === 'TEACHER'
-            ? '/teacher'
-            : '/student'
-      navigate(dest, { replace: true })
+      navigate(getRoleHomePath(loggedIn.role), { replace: true })
     } catch (err) {
       setError(getApiErrorMessage(err, 'Google ID token verification failed'))
     } finally {

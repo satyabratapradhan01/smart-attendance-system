@@ -40,6 +40,17 @@ export interface AuthContextValue {
 
 export const AuthContext = createContext<AuthContextValue | null>(null)
 
+export function getRoleHomePath(role: UserRole): string {
+  switch (role) {
+    case 'ADMIN':
+      return '/admin'
+    case 'TEACHER':
+      return '/teacher'
+    case 'STUDENT':
+      return '/student'
+  }
+}
+
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext)
   if (!ctx) {
