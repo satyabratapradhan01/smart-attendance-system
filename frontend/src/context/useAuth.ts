@@ -33,8 +33,8 @@ export interface AuthContextValue {
   unreadNotifications: number
   loading: boolean
   refreshUser: () => Promise<void>
-  login: (email: string, password: string) => Promise<AuthUser>
   verifyOtp: (email: string, otp: string, deviceId?: string) => Promise<AuthUser>
+  loginWithGoogle: (idToken: string, deviceId?: string) => Promise<AuthUser>
   logout: () => Promise<void>
 }
 

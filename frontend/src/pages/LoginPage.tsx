@@ -1,32 +1,57 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axios from 'axios'
-import { KeyRound, Lock, Mail, MapPin, Radio, ShieldCheck, Smartphone } from 'lucide-react'
+import { KeyRound, Mail } from 'lucide-react'
 import { useAuth } from '../context/useAuth'
 import { useDeviceId } from '../hooks/useDeviceId'
 import { API_ROOT_URL, api, getApiErrorMessage } from '../lib/api'
 
-const DEMO_ACCOUNTS = [
-  { label: 'Admin (Main Branch)', email: 'admin@main.edu', password: 'Password123!' },
-  { label: 'Teacher 1 (CS301)', email: 'teacher1@main.edu', password: 'Password123!' },
-  { label: 'Student 1 (CS-3A)', email: 'student1@main.edu', password: 'Password123!' },
-]
+interface GoogleAccountsIdApi {
+  initialize: (config: {
+    client_id: string
+    callback: (response: { credential?: string }) => void
+  }) => void
+  renderButton: (
+    parent: HTMLElement,
+    options: {
+      theme?: string
+      size?: string
+      width?: number
+      text?: string
+      shape?: string
+    },
+  ) => void
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: GoogleAccountsIdApi
+      }
+    }
+  }
+}
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 
 export function LoginPage() {
-  const { user, login, verifyOtp } = useAuth()
+  const { user, verifyOtp, loginWithGoogle } = useAuth()
   const navigate = useNavigate()
   const deviceId = useDeviceId()
 
-  const [mode, setMode] = useState<'password' | 'otp'>('password')
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
   const [otp, setOtp] = useState('')
   const [otpSent, setOtpSent] = useState(false)
+  const [showManualToken, setShowManualToken] = useState(false)
+  const [googleIdToken, setGoogleIdToken] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [apiOnline, setApiOnline] = useState<'checking' | 'online' | 'offline'>('checking')
+
+  const googleBtnRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
     if (user) {
@@ -43,39 +68,92 @@ export function LoginPage() {
       .catch(() => setApiOnline('offline'))
   }, [])
 
-  const handlePasswordLogin = async (e: FormEvent) => {
-    e.preventDefault()
-    setError(null)
-    setSubmitting(true)
-    try {
-      const loggedIn = await login(email, password)
-      const dest =
-        loggedIn.role === 'ADMIN'
-          ? '/admin'
-          : loggedIn.role === 'TEACHER'
-            ? '/teacher'
-            : '/student'
-      navigate(dest, { replace: true })
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Invalid credentials'))
-    } finally {
-      setSubmitting(false)
+  // Load Google Identity Services button on mount when VITE_GOOGLE_CLIENT_ID is set
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || !googleBtnRef.current) {
+      return
     }
-  }
 
-  const handleSendOtp = async () => {
+    const initButton = () => {
+      const gsi = window.google?.accounts?.id
+      if (!gsi || !googleBtnRef.current) return
+      googleBtnRef.current.innerHTML = ''
+      gsi.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response) => {
+          if (!response.credential) return
+          setError(null)
+          setSubmitting(true)
+          void loginWithGoogle(response.credential, deviceId)
+            .then((loggedIn) => {
+              const dest =
+                loggedIn.role === 'ADMIN'
+                  ? '/admin'
+                  : loggedIn.role === 'TEACHER'
+                    ? '/teacher'
+                    : '/student'
+              navigate(dest, { replace: true })
+            })
+            .catch((err) => {
+              setError(getApiErrorMessage(err, 'Google sign-in failed'))
+            })
+            .finally(() => setSubmitting(false))
+        },
+      })
+      gsi.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        text: 'continue_with',
+        shape: 'rectangular',
+        width: Math.min(360, Math.max(240, googleBtnRef.current.clientWidth || 340)),
+      })
+    }
+
+    if (window.google?.accounts?.id) {
+      initButton()
+      return
+    }
+
+    const existingScript = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    )
+    if (existingScript) {
+      existingScript.addEventListener('load', initButton, { once: true })
+      return () => {
+        existingScript.removeEventListener('load', initButton)
+      }
+    }
+
+    const script = document.createElement('script')
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.async = true
+    script.defer = true
+    script.addEventListener('load', initButton, { once: true })
+    document.head.appendChild(script)
+    return () => {
+      script.removeEventListener('load', initButton)
+    }
+  }, [deviceId, loginWithGoogle, navigate])
+
+  const sendOtpCode = async () => {
     setError(null)
     setNotice(null)
     setSubmitting(true)
     try {
       await api.post('/auth/otp/send', { email })
       setOtpSent(true)
-      setNotice('If an account exists for that email, a 6-digit OTP has been sent.')
+      setNotice(`If an account exists for ${email}, a 6-digit OTP has been sent.`)
     } catch (err) {
       setError(getApiErrorMessage(err, 'Unable to send OTP'))
     } finally {
       setSubmitting(false)
     }
+  }
+
+  const handleContinueEmail = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!email.trim()) return
+    await sendOtpCode()
   }
 
   const handleVerifyOtp = async (e: FormEvent) => {
@@ -98,61 +176,42 @@ export function LoginPage() {
     }
   }
 
+  const handleGoogleManualSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!googleIdToken.trim()) return
+    setError(null)
+    setSubmitting(true)
+    try {
+      const loggedIn = await loginWithGoogle(googleIdToken.trim(), deviceId)
+      const dest =
+        loggedIn.role === 'ADMIN'
+          ? '/admin'
+          : loggedIn.role === 'TEACHER'
+            ? '/teacher'
+            : '/student'
+      navigate(dest, { replace: true })
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Google ID token verification failed'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-10 px-4 sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-4xl grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-center">
-        <div className="space-y-6">
-          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
-            <ShieldCheck className="h-4 w-4" />
-            Main Branch • Zero-Proxy Smart Attendance
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-            AttendPulse QR Attendance
-          </h1>
-          <p className="text-sm leading-relaxed text-slate-600">
-            Real-time classroom attendance secured with 15-second rotating HMAC-SHA256 QR
-            tokens, strict device binding, and Haversine GPS geofencing.
-          </p>
-
-          <div className="space-y-3 pt-2">
-            <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
-              <Radio className="mt-0.5 h-5 w-5 shrink-0 text-indigo-600" />
-              <div>
-                <p className="text-sm font-semibold text-slate-900">15s Rotating Live SSE Stream</p>
-                <p className="text-xs text-slate-500">
-                  Instant check-in table and QR refresh pushed over isolated Server-Sent Events.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
-              <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
-              <div>
-                <p className="text-sm font-semibold text-slate-900">Hardware Device Binding</p>
-                <p className="text-xs text-slate-500">
-                  One student, one device. Only Branch Admins can authorize a device reset.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5">
-              <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
-              <div>
-                <p className="text-sm font-semibold text-slate-900">GPS Geofence Enforcement</p>
-                <p className="text-xs text-slate-500">
-                  Validates student coordinates inside the classroom radius before recording.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
+      <div className="mx-auto w-full max-w-md">
         <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <div className="mb-5 flex items-center justify-between">
+          <div className="mb-6 flex items-start justify-between gap-3">
             <div>
-              <h2 className="text-xl font-bold text-slate-900">Sign in</h2>
-              <p className="text-xs text-slate-500">Access your branch portal</p>
+              <h2 className="text-xl font-bold text-slate-900">
+                Welcome <span aria-hidden="true">👋</span> Let&apos;s Get Started!
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Sign in with your institutional Email OTP or Google account
+              </p>
             </div>
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${
                 apiOnline === 'online'
                   ? 'bg-emerald-50 text-emerald-700'
                   : apiOnline === 'offline'
@@ -177,33 +236,6 @@ export function LoginPage() {
             </span>
           </div>
 
-          <div className="mb-4 grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 text-xs font-semibold">
-            <button
-              type="button"
-              onClick={() => {
-                setMode('password')
-                setError(null)
-              }}
-              className={`rounded-md py-1.5 ${
-                mode === 'password' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
-              }`}
-            >
-              Password
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('otp')
-                setError(null)
-              }}
-              className={`rounded-md py-1.5 ${
-                mode === 'otp' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-500'
-              }`}
-            >
-              Email OTP
-            </button>
-          </div>
-
           {error && (
             <div
               role="alert"
@@ -219,125 +251,144 @@ export function LoginPage() {
             </div>
           )}
 
-          {mode === 'password' ? (
-            <form onSubmit={(e) => void handlePasswordLogin(e)} className="space-y-4">
+          {!otpSent ? (
+            <form onSubmit={(e) => void handleContinueEmail(e)} className="space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Institutional Email
+                <label
+                  htmlFor="login-email"
+                  className="mb-1.5 block text-xs font-semibold text-slate-700"
+                >
+                  Email
                 </label>
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <input
+                    id="login-email"
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@main.edu"
-                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Password
-                </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <input
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm"
+                    placeholder="you@gmail.com"
+                    className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                disabled={!email.trim() || submitting}
+                className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? 'Signing in...' : 'Sign in to Portal'}
+                {submitting ? 'Sending OTP...' : 'Continue'}
               </button>
             </form>
           ) : (
             <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  Institutional Email
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@main.edu"
-                    className="flex-1 rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="button"
-                    disabled={!email || submitting}
-                    onClick={() => void handleSendOtp()}
-                    className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50"
-                  >
-                    {otpSent ? 'Resend' : 'Send OTP'}
-                  </button>
-                </div>
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+                <span className="truncate font-medium text-slate-700">{email}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOtpSent(false)
+                    setOtp('')
+                    setNotice(null)
+                    setError(null)
+                  }}
+                  className="shrink-0 font-semibold text-indigo-600 hover:text-indigo-700"
+                >
+                  Change
+                </button>
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                  6-Digit OTP
-                </label>
+                <div className="mb-1.5 flex items-center justify-between">
+                  <label
+                    htmlFor="login-otp"
+                    className="text-xs font-semibold text-slate-700"
+                  >
+                    6-Digit OTP
+                  </label>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void sendOtpCode()}
+                    className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 disabled:opacity-50"
+                  >
+                    Resend OTP
+                  </button>
+                </div>
                 <div className="relative">
                   <KeyRound className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <input
+                    id="login-otp"
                     type="text"
                     inputMode="numeric"
                     pattern="\d{6}"
+                    maxLength={6}
                     required
+                    autoFocus
                     value={otp}
-                    onChange={(e) => setOtp(e.target.value)}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                     placeholder="123456"
-                    className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm tracking-widest"
+                    className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-3 text-sm tracking-widest text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                   />
                 </div>
               </div>
 
               <button
                 type="submit"
-                disabled={submitting}
-                className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                disabled={otp.length !== 6 || submitting}
+                className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? 'Verifying...' : 'Verify OTP & Bind Device'}
+                {submitting ? 'Verifying...' : 'Verify OTP & Sign In'}
               </button>
             </form>
           )}
 
-          <div className="mt-6 border-t border-slate-100 pt-4">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Seeded Main Branch Accounts
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => {
-                    setEmail(acc.email)
-                    setPassword(acc.password)
-                  }}
-                  className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
-                >
-                  {acc.label}
-                </button>
-              ))}
-            </div>
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span className="text-xs font-medium text-slate-400">or</span>
+            <div className="h-px flex-1 bg-slate-200" />
           </div>
+
+          <div className="space-y-3">
+            {GOOGLE_CLIENT_ID ? (
+              <div ref={googleBtnRef} className="flex w-full justify-center" />
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualToken((s) => !s)}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Continue with Google
+                </button>
+                {showManualToken && (
+                  <form onSubmit={(e) => void handleGoogleManualSubmit(e)} className="space-y-2 pt-1">
+                    <textarea
+                      rows={3}
+                      required
+                      value={googleIdToken}
+                      onChange={(e) => setGoogleIdToken(e.target.value)}
+                      placeholder="Paste Google OAuth ID Token..."
+                      className="w-full rounded-lg border border-slate-200 p-2.5 font-mono text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="w-full rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                    >
+                      Verify Google ID Token
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+
+          <p className="mt-5 text-center text-[11px] text-slate-500">
+            OTP Login: 1-Day session &bull; Google Login: 30-Day session
+          </p>
         </div>
       </div>
     </div>

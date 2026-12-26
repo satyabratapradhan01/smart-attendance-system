@@ -2,7 +2,6 @@ import { env } from "../config/env.js";
 import { Prisma } from "../generated/prisma/client.js";
 import type { AttendanceStatus } from "../generated/prisma/enums.js";
 import { getPrisma } from "../lib/prisma.js";
-import { haversineDistanceMeters } from "./geo.service.js";
 import { isQrWindowFresh, verifyQrToken } from "./qr.service.js";
 import { broadcastToSession } from "./sse.service.js";
 
@@ -11,8 +10,6 @@ export interface MarkAttendanceInput {
   window: number;
   signature: string;
   deviceId: string;
-  latitude: number;
-  longitude: number;
 }
 
 export interface StudentContext {
@@ -31,9 +28,6 @@ export interface SessionForMark {
   classId: string;
   status: "ACTIVE" | "CLOSED";
   qrSecret?: string;
-  latitude: number;
-  longitude: number;
-  radiusMeters: number;
   lateAfterMinutes: number;
   startedAt: Date;
 }
@@ -44,7 +38,6 @@ export interface MarkedRecordOutput {
   studentId: string;
   status: AttendanceStatus;
   markedAt: Date;
-  distanceMeters: number;
 }
 
 export interface AttendanceMarkStore {
@@ -66,9 +59,6 @@ export interface AttendanceMarkStore {
     studentId: string;
     status: AttendanceStatus;
     markedAt: Date;
-    latitude: number;
-    longitude: number;
-    distanceMeters: number;
     deviceId: string;
   }): Promise<MarkedRecordOutput>;
   getSessionAttendanceSummary(sessionId: string): Promise<{
@@ -107,9 +97,6 @@ const prismaAttendanceStore: AttendanceMarkStore = {
           classId: true,
           status: true,
           qrSecret: true,
-          lat: true,
-          lng: true,
-          radiusMeters: true,
           lateAfterMinutes: true,
           startedAt: true,
         },
@@ -123,9 +110,6 @@ const prismaAttendanceStore: AttendanceMarkStore = {
               classId: row.classId,
               status: row.status,
               qrSecret: row.qrSecret,
-              latitude: row.lat,
-              longitude: row.lng,
-              radiusMeters: row.radiusMeters,
               lateAfterMinutes: row.lateAfterMinutes,
               startedAt: row.startedAt,
             }
@@ -196,9 +180,9 @@ const prismaAttendanceStore: AttendanceMarkStore = {
           studentId: data.studentId,
           status: data.status,
           markedAt: data.markedAt,
-          lat: data.latitude,
-          lng: data.longitude,
-          distanceMeters: data.distanceMeters,
+          lat: null,
+          lng: null,
+          distanceMeters: null,
           deviceId: data.deviceId,
           markedBy: "QR_SCAN",
         },
@@ -208,13 +192,9 @@ const prismaAttendanceStore: AttendanceMarkStore = {
           studentId: true,
           status: true,
           markedAt: true,
-          distanceMeters: true,
         },
       });
-      return {
-        ...created,
-        distanceMeters: created.distanceMeters ?? data.distanceMeters,
-      };
+      return created;
     } catch (err: unknown) {
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
@@ -253,8 +233,7 @@ export interface MarkAttendanceDependencies {
  * 2. Verify 15-second rotating HMAC-SHA256 QR token (with 3-second grace buffer).
  * 3. Verify session status === 'ACTIVE' (and branch/enrollment match).
  * 4. Verify device binding (deviceId === student.boundDeviceId; first scan binds device).
- * 5. Verify GPS geofencing via Haversine formula (distance <= session.radiusMeters).
- * 6. Insert attendance_records guarded by @@unique([sessionId, studentId]).
+ * 5. Insert attendance_records guarded by @@unique([sessionId, studentId]).
  */
 export async function markAttendance(
   student: StudentContext,
@@ -376,22 +355,7 @@ export async function markAttendance(
     );
   }
 
-  // Step 5: Verify GPS geofencing via Haversine formula (distance <= session.radiusMeters)
-  const distanceMeters = haversineDistanceMeters(
-    session.latitude,
-    session.longitude,
-    input.latitude,
-    input.longitude,
-  );
-  if (distanceMeters > session.radiusMeters) {
-    throw new AttendanceMarkError(
-      403,
-      "OUTSIDE_GEOFENCE",
-      `You are ${Math.round(distanceMeters)}m away from the classroom (allowed radius: ${session.radiusMeters}m).`,
-    );
-  }
-
-  // Step 6: Insert attendance record guarded by @@unique([sessionId, studentId])
+  // Step 5: Insert attendance record guarded by @@unique([sessionId, studentId])
   const elapsedMinutes = (nowMs - session.startedAt.getTime()) / 60_000;
   const attendanceStatus: AttendanceStatus =
     elapsedMinutes > session.lateAfterMinutes ? "LATE" : "PRESENT";
@@ -403,9 +367,6 @@ export async function markAttendance(
       studentId: student.id,
       status: attendanceStatus,
       markedAt: new Date(nowMs),
-      latitude: input.latitude,
-      longitude: input.longitude,
-      distanceMeters,
       deviceId: input.deviceId,
     });
   } catch (err: unknown) {
@@ -419,7 +380,7 @@ export async function markAttendance(
     throw err;
   }
 
-  // Step 7: Broadcast live check-in via SSE
+  // Step 6: Broadcast live check-in via SSE
   const counts = await store.getSessionAttendanceSummary(session.id);
   const broadcastPayload = {
     recordId: record.id,
@@ -428,7 +389,7 @@ export async function markAttendance(
     rollNumber: student.rollNumber,
     status: record.status,
     markedAt: record.markedAt.toISOString(),
-    distanceMeters: record.distanceMeters,
+    markedBy: "QR_SCAN",
     presentCount: counts.presentCount,
     lateCount: counts.lateCount,
   };

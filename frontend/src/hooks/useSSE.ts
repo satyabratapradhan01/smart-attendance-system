@@ -16,7 +16,6 @@ export interface SseAttendanceMarkedPayload {
   rollNumber: string | null
   status: 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED'
   markedAt: string
-  distanceMeters: number | null
   markedBy?: string
   presentCount?: number
   lateCount?: number

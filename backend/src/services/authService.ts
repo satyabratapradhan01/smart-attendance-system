@@ -260,7 +260,9 @@ async function resolveDeviceBindingForLogin(
   deviceId: string | undefined,
   store: AuthServiceStore,
 ): Promise<{ bindDeviceId?: string; deviceNewlyBound: boolean }> {
-  if (!deviceId) {
+  // Hardware device binding applies exclusively to STUDENT accounts for anti-proxy QR scans.
+  // Teachers and Admins must be able to sign in across classroom laptops and phones.
+  if (user.role !== "STUDENT" || !deviceId) {
     return { deviceNewlyBound: false };
   }
 

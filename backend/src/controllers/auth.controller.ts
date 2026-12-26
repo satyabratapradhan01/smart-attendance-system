@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import type { RequestHandler } from "express";
 import { z } from "zod";
 import { getPrisma } from "../lib/prisma.js";
@@ -15,12 +14,8 @@ import {
   type AuthUserSummary,
 } from "../services/authService.js";
 
-export const loginSchema = z
-  .object({
-    email: z.string().trim().email().max(255),
-    password: z.string().min(6).max(128),
-  })
-  .strict();
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
 export const googleAuthSchema = z
   .object({
@@ -66,60 +61,6 @@ function serializeAuthUser(user: AuthUserSummary) {
   };
 }
 
-export const login: RequestHandler = async (req, res, next) => {
-  try {
-    const { email, password } = req.validatedBody as z.infer<
-      typeof loginSchema
-    >;
-    const prisma = getPrisma();
-
-    const user = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
-      include: {
-        branch: {
-          select: { id: true, name: true, code: true, isActive: true },
-        },
-        department: { select: { id: true, name: true, code: true } },
-        classGroup: { select: { id: true, name: true, semester: true } },
-      },
-    });
-
-    if (!user || !user.isActive || !user.branch.isActive) {
-      res.status(401).json({
-        success: false,
-        code: "INVALID_CREDENTIALS",
-        error: "Invalid email or password",
-      });
-      return;
-    }
-
-    const passwordMatches = await bcrypt.compare(password, user.passwordHash);
-    if (!passwordMatches) {
-      res.status(401).json({
-        success: false,
-        code: "INVALID_CREDENTIALS",
-        error: "Invalid email or password",
-      });
-      return;
-    }
-
-    const token = signAuthToken({
-      sub: user.id,
-      branchId: user.branchId,
-      role: user.role,
-    });
-
-    setAuthCookie(res, token);
-
-    res.status(200).json({
-      success: true,
-      user: serializeAuthUser(user),
-    });
-  } catch (err) {
-    next(err);
-  }
-};
-
 export const googleLogin: RequestHandler = async (req, res, next) => {
   try {
     const body = req.validatedBody as z.infer<typeof googleAuthSchema>;
@@ -128,12 +69,15 @@ export const googleLogin: RequestHandler = async (req, res, next) => {
       deviceId: body.deviceId,
     });
 
-    const token = signAuthToken({
-      sub: result.user.id,
-      branchId: result.user.branchId,
-      role: result.user.role,
-    });
-    setAuthCookie(res, token);
+    const token = signAuthToken(
+      {
+        sub: result.user.id,
+        branchId: result.user.branchId,
+        role: result.user.role,
+      },
+      "30d",
+    );
+    setAuthCookie(res, token, THIRTY_DAYS_MS);
 
     res.status(200).json({
       success: true,
@@ -176,12 +120,15 @@ export const verifyOtp: RequestHandler = async (req, res, next) => {
       deviceId: body.deviceId,
     });
 
-    const token = signAuthToken({
-      sub: result.user.id,
-      branchId: result.user.branchId,
-      role: result.user.role,
-    });
-    setAuthCookie(res, token);
+    const token = signAuthToken(
+      {
+        sub: result.user.id,
+        branchId: result.user.branchId,
+        role: result.user.role,
+      },
+      "1d",
+    );
+    setAuthCookie(res, token, ONE_DAY_MS);
 
     res.status(200).json({
       success: true,

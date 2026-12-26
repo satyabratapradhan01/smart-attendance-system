@@ -6,7 +6,7 @@ import { getPrisma } from "../lib/prisma.js";
 import { computeBranchAnalytics } from "../services/adminAnalyticsService.js";
 import { bulkImportStudentsFromXlsx } from "../services/bulkImportService.js";
 import { sendEmail } from "../services/emailService.js";
-import { buildAttendanceWorkbookBuffer } from "../services/excelExportService.js";
+import { buildAttendanceWorkbookBuffer } from "../services/excel.service.js";
 
 // ---- Zod Schemas ----
 
@@ -56,6 +56,12 @@ export const createSubjectSchema = z
     classId: z.string().trim().min(1).max(64),
     teacherId: z.string().trim().min(1).max(64),
     credits: z.number().int().min(1).max(10).default(4),
+  })
+  .strict();
+
+export const enrollStudentSchema = z
+  .object({
+    studentId: z.string().trim().min(1).max(64),
   })
   .strict();
 
@@ -785,6 +791,221 @@ export const deleteSubject: RequestHandler = async (req, res, next) => {
   }
 };
 
+export const listSubjectEnrollments: RequestHandler = async (req, res, next) => {
+  try {
+    const admin = req.user!;
+    const subjectId = String(req.params.id);
+    const prisma = getPrisma();
+
+    const subject = await prisma.subject.findFirst({
+      where: { id: subjectId, branchId: admin.branchId },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        classGroup: { select: { id: true, name: true } },
+      },
+    });
+
+    if (!subject) {
+      res.status(404).json({
+        success: false,
+        code: "SUBJECT_NOT_FOUND",
+        error: "Subject not found in this branch",
+      });
+      return;
+    }
+
+    const [enrollments, allStudents] = await Promise.all([
+      prisma.enrollment.findMany({
+        where: { subjectId: subject.id, branchId: admin.branchId },
+        include: {
+          student: {
+            select: {
+              id: true,
+              fullName: true,
+              email: true,
+              rollNumber: true,
+              classGroup: { select: { id: true, name: true } },
+            },
+          },
+        },
+        orderBy: { student: { rollNumber: "asc" } },
+      }),
+      prisma.user.findMany({
+        where: {
+          branchId: admin.branchId,
+          role: "STUDENT",
+          isActive: true,
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          rollNumber: true,
+          classGroup: { select: { id: true, name: true } },
+        },
+        orderBy: [{ rollNumber: "asc" }, { fullName: "asc" }],
+      }),
+    ]);
+
+    const enrolledIds = new Set(enrollments.map((e) => e.studentId));
+    const enrolledStudents = enrollments.map((e) => ({
+      id: e.student.id,
+      fullName: e.student.fullName,
+      email: e.student.email,
+      rollNumber: e.student.rollNumber,
+      classRoom: e.student.classGroup,
+    }));
+    const availableStudents = allStudents
+      .filter((s) => !enrolledIds.has(s.id))
+      .map((s) => ({
+        id: s.id,
+        fullName: s.fullName,
+        email: s.email,
+        rollNumber: s.rollNumber,
+        classRoom: s.classGroup,
+      }));
+
+    res.status(200).json({
+      success: true,
+      subject: {
+        id: subject.id,
+        code: subject.code,
+        name: subject.name,
+        classRoom: subject.classGroup,
+      },
+      enrolledStudents,
+      availableStudents,
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+export const enrollStudentInSubject: RequestHandler = async (req, res, next) => {
+  try {
+    const admin = req.user!;
+    const subjectId = String(req.params.id);
+    const body = req.validatedBody as z.infer<typeof enrollStudentSchema>;
+    const prisma = getPrisma();
+
+    const [subject, student] = await Promise.all([
+      prisma.subject.findFirst({
+        where: { id: subjectId, branchId: admin.branchId },
+        select: { id: true },
+      }),
+      prisma.user.findFirst({
+        where: {
+          id: body.studentId,
+          branchId: admin.branchId,
+          role: "STUDENT",
+        },
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          rollNumber: true,
+          classGroup: { select: { id: true, name: true } },
+        },
+      }),
+    ]);
+
+    if (!subject) {
+      res.status(404).json({
+        success: false,
+        code: "SUBJECT_NOT_FOUND",
+        error: "Subject not found in this branch",
+      });
+      return;
+    }
+
+    if (!student) {
+      res.status(404).json({
+        success: false,
+        code: "STUDENT_NOT_FOUND",
+        error: "Student not found in this branch",
+      });
+      return;
+    }
+
+    const existing = await prisma.enrollment.findUnique({
+      where: {
+        studentId_subjectId: {
+          studentId: student.id,
+          subjectId: subject.id,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      res.status(409).json({
+        success: false,
+        code: "ALREADY_ENROLLED",
+        error: "Student is already enrolled in this subject",
+      });
+      return;
+    }
+
+    const enrollment = await prisma.enrollment.create({
+      data: {
+        branchId: admin.branchId,
+        studentId: student.id,
+        subjectId: subject.id,
+      },
+    });
+
+    res.status(201).json({
+      success: true,
+      enrollment,
+      student: {
+        id: student.id,
+        fullName: student.fullName,
+        email: student.email,
+        rollNumber: student.rollNumber,
+        classRoom: student.classGroup,
+      },
+    });
+  } catch (err) {
+    handlePrismaWriteError(err, res, next);
+  }
+};
+
+export const unenrollStudentFromSubject: RequestHandler = async (
+  req,
+  res,
+  next,
+) => {
+  try {
+    const admin = req.user!;
+    const subjectId = String(req.params.id);
+    const studentId = String(req.params.studentId);
+    const prisma = getPrisma();
+
+    const deleted = await prisma.enrollment.deleteMany({
+      where: {
+        branchId: admin.branchId,
+        subjectId,
+        studentId,
+      },
+    });
+
+    if (deleted.count === 0) {
+      res.status(404).json({
+        success: false,
+        code: "ENROLLMENT_NOT_FOUND",
+        error: "Enrollment not found in this branch",
+      });
+      return;
+    }
+
+    res.status(200).json({ success: true, message: "Student unenrolled" });
+  } catch (err) {
+    handlePrismaWriteError(err, res, next);
+  }
+};
+
 // ---- Users CRUD & Device Reset ----
 
 export const listUsers: RequestHandler = async (req, res, next) => {
@@ -1423,7 +1644,6 @@ export const exportBranchReport: RequestHandler = async (req, res, next) => {
         studentName: r.student.fullName,
         status: r.status,
         markedBy: r.markedBy,
-        distanceMeters: r.distanceMeters,
         markedAt: r.markedAt.toISOString(),
       })),
     );

@@ -4,8 +4,6 @@ import {
   getCurrentUser,
   googleAuthSchema,
   googleLogin,
-  login,
-  loginSchema,
   logout,
   otpSendSchema,
   otpVerifySchema,
@@ -41,7 +39,6 @@ const otpLimiter = rateLimit({
   },
 });
 
-router.post("/login", loginLimiter, validateBody(loginSchema), login);
 router.post("/google", loginLimiter, validateBody(googleAuthSchema), googleLogin);
 
 router.use("/otp", otpLimiter);

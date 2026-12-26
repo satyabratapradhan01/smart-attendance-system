@@ -1,4 +1,5 @@
 import type { Response } from "express";
+import { getTimeWindow } from "./qr.service.js";
 
 export const sessionClients = new Map<string, Set<Response>>();
 const sessionIntervals = new Map<string, ReturnType<typeof setInterval>>();
@@ -86,6 +87,32 @@ export function startSessionInterval(
 ): void {
   stopSessionInterval(sessionId);
   const timer = setInterval(onTick, intervalMs);
+  timer.unref?.();
+  sessionIntervals.set(sessionId, timer);
+}
+
+/**
+ * Starts a wall-clock-aligned 15-second QR window ticker for a live session.
+ * Fires `onWindowRollover` immediately whenever Math.floor(nowMs / 15000) advances,
+ * eliminating drift between session start time and HMAC window boundaries.
+ */
+export function startQrWindowTicker(
+  sessionId: string,
+  onWindowRollover: (newWindow: number) => void,
+  nowFn: () => number = Date.now,
+  pollMs: number = 250,
+): void {
+  stopSessionInterval(sessionId);
+  let lastWindow = getTimeWindow(nowFn());
+
+  const timer = setInterval(() => {
+    const currentWindow = getTimeWindow(nowFn());
+    if (currentWindow !== lastWindow) {
+      lastWindow = currentWindow;
+      onWindowRollover(currentWindow);
+    }
+  }, pollMs);
+
   timer.unref?.();
   sessionIntervals.set(sessionId, timer);
 }

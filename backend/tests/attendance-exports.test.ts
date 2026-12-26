@@ -32,9 +32,6 @@ test("markAttendance verifies 15s HMAC signature BEFORE checking session status 
         classId: "cls_1",
         status: "CLOSED",
         qrSecret: "s".repeat(64),
-        latitude: 28.6139,
-        longitude: 77.209,
-        radiusMeters: 50,
         lateAfterMinutes: 10,
         startedAt: new Date(1_700_000_000_000),
       };
@@ -73,8 +70,6 @@ test("markAttendance verifies 15s HMAC signature BEFORE checking session status 
           window: validQr.window,
           signature: "f".repeat(64),
           deviceId: "dev-12345678",
-          latitude: 28.6139,
-          longitude: 77.209,
         },
         { store: closedSessionStore, now: () => nowMs },
       ),
@@ -99,7 +94,7 @@ test("excel.service builds styled daily report with exact columns", async () => 
         email: "student1@main.edu",
         status: "PRESENT",
         time: "2026-12-26T09:02:00.000Z",
-        distance: "12 m",
+        method: "QR_SCAN",
       },
       {
         rollNumber: "CS26002",
@@ -107,7 +102,7 @@ test("excel.service builds styled daily report with exact columns", async () => 
         email: "student2@main.edu",
         status: "ABSENT",
         time: "2026-12-26T09:50:00.000Z",
-        distance: "TEACHER_OVERRIDE",
+        method: "TEACHER_OVERRIDE",
       },
     ],
   });
@@ -122,7 +117,7 @@ test("excel.service builds styled daily report with exact columns", async () => 
     "Email",
     "Status",
     "Time",
-    "Distance",
+    "Method",
   ]);
   assert.equal(sheet.getRow(4).getCell(1).value, "CS26001");
   assert.equal(sheet.getRow(4).getCell(4).value, "PRESENT");

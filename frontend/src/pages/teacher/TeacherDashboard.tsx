@@ -4,14 +4,12 @@ import { useNavigate } from 'react-router-dom'
 import {
   CheckCircle2,
   Clock,
-  MapPin,
   Play,
   Radio,
   Users,
   X,
 } from 'lucide-react'
 import { DashboardLayout } from '../../components/DashboardLayout'
-import { useGeolocation } from '../../hooks/useGeolocation'
 import { api, getApiErrorMessage } from '../../lib/api'
 
 interface SubjectItem {
@@ -23,7 +21,7 @@ interface SubjectItem {
   department: { id: string; name: string; code: string }
   enrolledCount: number
   totalSessions: number
-  activeSession: { id: string; startedAt: string; radiusMeters: number } | null
+  activeSession: { id: string; startedAt: string } | null
 }
 
 interface SessionHistoryItem {
@@ -40,7 +38,6 @@ interface SessionHistoryItem {
 
 export function TeacherDashboard() {
   const navigate = useNavigate()
-  const { coords } = useGeolocation()
 
   const [subjects, setSubjects] = useState<SubjectItem[]>([])
   const [history, setHistory] = useState<SessionHistoryItem[]>([])
@@ -49,9 +46,6 @@ export function TeacherDashboard() {
 
   const [selectedSubject, setSelectedSubject] = useState<SubjectItem | null>(null)
   const [sessionTitle, setSessionTitle] = useState('')
-  const [latitude, setLatitude] = useState('28.6139')
-  const [longitude, setLongitude] = useState('77.2090')
-  const [radiusMeters, setRadiusMeters] = useState('50')
   const [lateAfterMinutes, setLateAfterMinutes] = useState('10')
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
@@ -83,10 +77,6 @@ export function TeacherDashboard() {
     setSelectedSubject(sub)
     setSessionTitle(`${sub.code} Lecture`)
     setStartError(null)
-    if (coords) {
-      setLatitude(coords.latitude.toFixed(6))
-      setLongitude(coords.longitude.toFixed(6))
-    }
   }
 
   const handleStartSession = async (e: FormEvent) => {
@@ -98,9 +88,6 @@ export function TeacherDashboard() {
       const res = await api.post<{ session: { id: string } }>('/sessions/start', {
         subjectId: selectedSubject.id,
         title: sessionTitle.trim() || undefined,
-        latitude: Number(latitude),
-        longitude: Number(longitude),
-        radiusMeters: Number(radiusMeters),
         lateAfterMinutes: Number(lateAfterMinutes),
       })
       navigate(`/teacher/session/${res.data.session.id}`)
@@ -287,67 +274,20 @@ export function TeacherDashboard() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
-                    <MapPin className="h-3.5 w-3.5 text-indigo-600" />
-                    Latitude
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={latitude}
-                    onChange={(e) => setLatitude(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
-                    <MapPin className="h-3.5 w-3.5 text-indigo-600" />
-                    Longitude
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    required
-                    value={longitude}
-                    onChange={(e) => setLongitude(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">
-                    Radius (meters)
-                  </label>
-                  <input
-                    type="number"
-                    min={10}
-                    max={500}
-                    required
-                    value={radiusMeters}
-                    onChange={(e) => setRadiusMeters(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
-                    <Clock className="h-3.5 w-3.5 text-amber-500" />
-                    Late After (min)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={60}
-                    required
-                    value={lateAfterMinutes}
-                    onChange={(e) => setLateAfterMinutes(e.target.value)}
-                    className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-                  />
-                </div>
+              <div>
+                <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
+                  <Clock className="h-3.5 w-3.5 text-amber-500" />
+                  Late After (minutes)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  required
+                  value={lateAfterMinutes}
+                  onChange={(e) => setLateAfterMinutes(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">

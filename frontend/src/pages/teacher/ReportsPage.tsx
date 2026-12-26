@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Calendar, Download, FileSpreadsheet } from 'lucide-react'
 import { DashboardLayout } from '../../components/DashboardLayout'
-import { API_BASE_URL, api } from '../../lib/api'
+import { api, getApiErrorMessage } from '../../lib/api'
+import { downloadExcelBlob } from '../../lib/download'
 
 interface SubjectItem {
   id: string
@@ -23,6 +24,8 @@ export function ReportsPage() {
   const [selectedSessionId, setSelectedSessionId] = useState('')
   const [selectedSubjectId, setSelectedSubjectId] = useState('')
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7))
+  const [downloading, setDownloading] = useState<'daily' | 'monthly' | null>(null)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -37,17 +40,59 @@ export function ReportsPage() {
         if (sesRes.data.sessions[0]) setSelectedSessionId(sesRes.data.sessions[0].id)
         if (subRes.data.subjects[0]) setSelectedSubjectId(subRes.data.subjects[0].id)
       })
-      .catch(() => undefined)
+      .catch((err) => {
+        if (!active) return
+        setErrorMsg(getApiErrorMessage(err, 'Failed to load sessions and subjects'))
+      })
     return () => {
       active = false
     }
   }, [])
+
+  const handleDailyDownload = async () => {
+    if (!selectedSessionId) return
+    setDownloading('daily')
+    setErrorMsg(null)
+    try {
+      await downloadExcelBlob(
+        `/exports/daily/${selectedSessionId}`,
+        `daily-attendance-${selectedSessionId}.xlsx`,
+      )
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Failed to download daily Excel report'))
+    } finally {
+      setDownloading(null)
+    }
+  }
+
+  const handleMonthlyDownload = async () => {
+    if (!selectedSubjectId) return
+    setDownloading('monthly')
+    setErrorMsg(null)
+    try {
+      await downloadExcelBlob(
+        `/exports/monthly/${selectedSubjectId}?month=${encodeURIComponent(month)}`,
+        `monthly-matrix-${month}.xlsx`,
+      )
+    } catch (err) {
+      setErrorMsg(getApiErrorMessage(err, 'Failed to download monthly matrix report'))
+    } finally {
+      setDownloading(null)
+    }
+  }
 
   return (
     <DashboardLayout
       title="Excel Attendance Reports"
       subtitle="Download styled daily session reports and monthly matrix spreadsheets"
     >
+      <div className="space-y-4">
+        {errorMsg && (
+          <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+            {errorMsg}
+          </div>
+        )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Daily Report Card */}
         <div className="rounded-2xl border border-slate-200 bg-white p-6 space-y-4">
@@ -80,22 +125,15 @@ export function ReportsPage() {
             </select>
           </div>
 
-          <a
-            href={
-              selectedSessionId
-                ? `${API_BASE_URL}/exports/daily/${selectedSessionId}`
-                : '#!'
-            }
-            aria-disabled={!selectedSessionId}
-            className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold text-white ${
-              selectedSessionId
-                ? 'bg-indigo-600 hover:bg-indigo-700'
-                : 'pointer-events-none bg-slate-300'
-            }`}
+          <button
+            type="button"
+            disabled={!selectedSessionId || downloading === 'daily'}
+            onClick={() => void handleDailyDownload()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <Download className="h-4 w-4" />
-            Download Daily Excel
-          </a>
+            {downloading === 'daily' ? 'Generating Excel...' : 'Download Daily Excel'}
+          </button>
         </div>
 
         {/* Monthly Matrix Card */}
@@ -140,23 +178,17 @@ export function ReportsPage() {
             </div>
           </div>
 
-          <a
-            href={
-              selectedSubjectId
-                ? `${API_BASE_URL}/exports/monthly/${selectedSubjectId}?month=${encodeURIComponent(month)}`
-                : '#!'
-            }
-            aria-disabled={!selectedSubjectId}
-            className={`inline-flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold text-white ${
-              selectedSubjectId
-                ? 'bg-emerald-600 hover:bg-emerald-700'
-                : 'pointer-events-none bg-slate-300'
-            }`}
+          <button
+            type="button"
+            disabled={!selectedSubjectId || downloading === 'monthly'}
+            onClick={() => void handleMonthlyDownload()}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
           >
             <Download className="h-4 w-4" />
-            Download Monthly Matrix
-          </a>
+            {downloading === 'monthly' ? 'Generating Excel...' : 'Download Monthly Matrix'}
+          </button>
         </div>
+      </div>
       </div>
     </DashboardLayout>
   )

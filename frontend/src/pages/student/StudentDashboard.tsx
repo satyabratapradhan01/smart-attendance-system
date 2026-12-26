@@ -147,6 +147,10 @@ export function StudentDashboard() {
               )}
             </p>
             <p className="mt-1 text-xs text-slate-500">Admin reset required to switch devices</p>
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+              Do not clear site data or use Incognito mode—resetting browser storage changes
+              your local device ID and locks check-in until an Admin resets it.
+            </p>
           </div>
         </div>
 

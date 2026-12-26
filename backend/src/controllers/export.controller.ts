@@ -67,10 +67,7 @@ export const exportDailyReport: RequestHandler = async (req, res, next) => {
         email: r.student.email,
         status: r.status,
         time: r.markedAt.toISOString(),
-        distance:
-          r.distanceMeters !== null
-            ? `${Math.round(r.distanceMeters)} m`
-            : r.markedBy,
+        method: r.markedBy,
       })),
     });
 

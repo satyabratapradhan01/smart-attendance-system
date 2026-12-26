@@ -52,20 +52,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api.post<{ success: boolean; user: AuthUser }>('/auth/login', {
-      email,
-      password,
-    })
-    setUser(res.data.user)
-    return res.data.user
-  }, [])
-
   const verifyOtp = useCallback(
     async (email: string, otp: string, deviceId?: string) => {
       const res = await api.post<{ success: boolean; user: AuthUser }>('/auth/otp/verify', {
         email,
         otp,
+        ...(deviceId ? { deviceId } : {}),
+      })
+      setUser(res.data.user)
+      return res.data.user
+    },
+    [],
+  )
+
+  const loginWithGoogle = useCallback(
+    async (idToken: string, deviceId?: string) => {
+      const res = await api.post<{ success: boolean; user: AuthUser }>('/auth/google', {
+        idToken,
         ...(deviceId ? { deviceId } : {}),
       })
       setUser(res.data.user)
@@ -90,8 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         unreadNotifications,
         loading,
         refreshUser,
-        login,
         verifyOtp,
+        loginWithGoogle,
         logout,
       }}
     >

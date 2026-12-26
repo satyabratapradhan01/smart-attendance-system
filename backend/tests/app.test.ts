@@ -139,6 +139,28 @@ test("parseEnv falls back to PORT 5000 when unset or empty and enforces producti
   const emptyPort = parseEnv({ NODE_ENV: "test", PORT: "   " });
   assert.equal(emptyPort.PORT, 5000);
 
+  const multiOrigins = parseEnv({
+    NODE_ENV: "development",
+    CLIENT_URL: "http://localhost:5173, https://192.168.1.50:5173",
+    CLIENT_URLS: "https://demo.trycloudflare.com, http://localhost:5173",
+  });
+  assert.equal(multiOrigins.CLIENT_URL, "http://localhost:5173");
+  assert.deepEqual(multiOrigins.ALLOWED_ORIGINS, [
+    "http://localhost:5173",
+    "https://192.168.1.50:5173",
+    "https://demo.trycloudflare.com",
+  ]);
+
+  const gmailEnv = parseEnv({
+    NODE_ENV: "development",
+    EMAIL: "sender@gmail.com",
+    EMAIL_PASS: "app-password-here",
+  });
+  assert.equal(gmailEnv.SMTP_HOST, "smtp.gmail.com");
+  assert.equal(gmailEnv.SMTP_USER, "sender@gmail.com");
+  assert.equal(gmailEnv.SMTP_PASS, "app-password-here");
+  assert.equal(gmailEnv.SMTP_FROM, "sender@gmail.com");
+
   assert.throws(
     () =>
       parseEnv({

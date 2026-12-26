@@ -15,8 +15,6 @@ export const markAttendanceSchema = z
     window: z.number().int().nonnegative().optional(),
     signature: z.string().trim().length(64).optional(),
     deviceId: z.string().trim().min(8).max(128),
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
   })
   .strict();
 
@@ -196,7 +194,6 @@ async function computeStudentAttendanceSummary(student: {
     sessionTitle: r.session.title,
     status: r.status,
     markedAt: r.markedAt.toISOString(),
-    distanceMeters: r.distanceMeters,
     markedBy: r.markedBy,
     overrideReason: r.overrideReason,
   }));
@@ -246,8 +243,6 @@ export const markStudentAttendance: RequestHandler = async (req, res, next) => {
         window: qr.window,
         signature: qr.signature,
         deviceId: body.deviceId,
-        latitude: body.latitude,
-        longitude: body.longitude,
       },
     );
 
@@ -260,7 +255,6 @@ export const markStudentAttendance: RequestHandler = async (req, res, next) => {
         sessionId: result.record.sessionId,
         status: result.record.status,
         markedAt: result.record.markedAt.toISOString(),
-        distanceMeters: result.record.distanceMeters,
       },
     });
   } catch (err) {
@@ -374,7 +368,6 @@ export const overrideAttendanceRecord: RequestHandler = async (
         rollNumber: existing.student.rollNumber,
         status: updated.status,
         markedAt: updated.markedAt.toISOString(),
-        distanceMeters: updated.distanceMeters,
         markedBy: updated.markedBy,
         overrideReason: updated.overrideReason,
         presentCount,
@@ -464,7 +457,6 @@ export const getMyHistory: RequestHandler = async (req, res, next) => {
         sessionDate: r.session.startedAt.toISOString(),
         status: r.status,
         markedAt: r.markedAt.toISOString(),
-        distanceMeters: r.distanceMeters,
         markedBy: r.markedBy,
         overrideReason: r.overrideReason,
       })),

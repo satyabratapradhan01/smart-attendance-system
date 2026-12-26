@@ -3,14 +3,14 @@ import type { RequestHandler } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { getPrisma } from "../lib/prisma.js";
-import { buildAttendanceWorkbookBuffer } from "../services/excelExportService.js";
+import { buildAttendanceWorkbookBuffer } from "../services/excel.service.js";
 import { generateQrToken } from "../services/qr.service.js";
 import {
   addClient,
   broadcastToSession,
   hasActiveSessionInterval,
   removeSession,
-  startSessionInterval,
+  startQrWindowTicker,
   stopSessionInterval,
 } from "../services/sse.service.js";
 
@@ -18,9 +18,6 @@ export const startSessionSchema = z
   .object({
     subjectId: z.string().trim().min(1).max(64),
     title: z.string().trim().min(1).max(120).optional(),
-    latitude: z.number().min(-90).max(90),
-    longitude: z.number().min(-180).max(180),
-    radiusMeters: z.number().int().min(10).max(500).default(50),
     lateAfterMinutes: z.number().int().min(1).max(60).default(10),
   })
   .strict();
@@ -55,7 +52,7 @@ export const getTeacherSubjects: RequestHandler = async (req, res, next) => {
         },
         attendanceSessions: {
           where: { status: "ACTIVE" },
-          select: { id: true, startedAt: true, radiusMeters: true },
+          select: { id: true, startedAt: true },
           take: 1,
         },
       },
@@ -142,7 +139,6 @@ export const getSessionHistory: RequestHandler = async (req, res, next) => {
         status: s.status,
         startedAt: s.startedAt.toISOString(),
         closedAt: s.closedAt ? s.closedAt.toISOString() : null,
-        radiusMeters: s.radiusMeters,
         subject: s.subject,
         classRoom: s.classGroup,
         teacher: s.teacher,
@@ -233,9 +229,9 @@ export const startSession: RequestHandler = async (req, res, next) => {
         title: body.title ?? `${subject.code} Live Lecture`,
         status: "ACTIVE",
         qrSecret,
-        lat: body.latitude,
-        lng: body.longitude,
-        radiusMeters: body.radiusMeters,
+        lat: 0,
+        lng: 0,
+        radiusMeters: 0,
         lateAfterMinutes: body.lateAfterMinutes,
       },
       include: {
@@ -252,19 +248,14 @@ export const startSession: RequestHandler = async (req, res, next) => {
         targetId: session.id,
         metadata: {
           subjectCode: subject.code,
-          radiusMeters: body.radiusMeters,
         },
       },
     });
 
-    startSessionInterval(
-      session.id,
-      () => {
-        const nextQr = generateQrToken(session.id, session.qrSecret);
-        broadcastToSession(session.id, "qr_refresh", nextQr);
-      },
-      15_000,
-    );
+    startQrWindowTicker(session.id, () => {
+      const nextQr = generateQrToken(session.id, session.qrSecret);
+      broadcastToSession(session.id, "qr_refresh", nextQr);
+    });
 
     const initialQr = generateQrToken(session.id, session.qrSecret);
 
@@ -352,9 +343,6 @@ export const getSessionDetails: RequestHandler = async (req, res, next) => {
         id: session.id,
         title: session.title,
         status: session.status,
-        latitude: session.lat,
-        longitude: session.lng,
-        radiusMeters: session.radiusMeters,
         lateAfterMinutes: session.lateAfterMinutes,
         startedAt: session.startedAt.toISOString(),
         closedAt: session.closedAt ? session.closedAt.toISOString() : null,
@@ -373,7 +361,6 @@ export const getSessionDetails: RequestHandler = async (req, res, next) => {
         rollNumber: r.student.rollNumber,
         status: r.status,
         markedAt: r.markedAt.toISOString(),
-        distanceMeters: r.distanceMeters,
         markedBy: r.markedBy,
         notes: r.overrideReason,
       })),
@@ -439,14 +426,10 @@ export const streamSession: RequestHandler = async (req, res, next) => {
     }
 
     if (!hasActiveSessionInterval(session.id)) {
-      startSessionInterval(
-        session.id,
-        () => {
-          const nextQr = generateQrToken(session.id, session.qrSecret);
-          broadcastToSession(session.id, "qr_refresh", nextQr);
-        },
-        15_000,
-      );
+      startQrWindowTicker(session.id, () => {
+        const nextQr = generateQrToken(session.id, session.qrSecret);
+        broadcastToSession(session.id, "qr_refresh", nextQr);
+      });
     }
 
     const [presentCount, lateCount, totalEnrolled] = await Promise.all([
@@ -693,7 +676,6 @@ export const overrideSessionStudent: RequestHandler = async (
       rollNumber: student.rollNumber,
       status: record.status,
       markedAt: record.markedAt.toISOString(),
-      distanceMeters: record.distanceMeters,
       markedBy: record.markedBy,
       presentCount,
       lateCount,
@@ -765,7 +747,6 @@ export const exportTeacherReport: RequestHandler = async (req, res, next) => {
         studentName: r.student.fullName,
         status: r.status,
         markedBy: r.markedBy,
-        distanceMeters: r.distanceMeters,
         markedAt: r.markedAt.toISOString(),
       })),
     );

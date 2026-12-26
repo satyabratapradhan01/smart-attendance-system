@@ -17,6 +17,7 @@ import {
   hasActiveSessionInterval,
   removeSession,
   shutdownAllSse,
+  startQrWindowTicker,
   startSessionInterval,
   stopSessionInterval,
 } from "../src/services/sse.service.js";
@@ -58,6 +59,33 @@ test("sse.service startSessionInterval pushes qr_refresh events and stopSessionI
 
     removeSession("ses_interval_1");
     assert.equal(mockRes.writableEnded, true);
+  } finally {
+    shutdownAllSse();
+  }
+});
+
+test("startQrWindowTicker fires immediately when wall-clock 15s window rolls over", async () => {
+  const windowBase = Math.floor(1_700_000_000_000 / 15_000) * 15_000;
+  let fakeNowMs = windowBase + 14_500; // 14.5s into window (500ms before rollover)
+  const rollovers: number[] = [];
+
+  startQrWindowTicker(
+    "ses_window_sync",
+    (newWin) => {
+      rollovers.push(newWin);
+    },
+    () => fakeNowMs,
+    15,
+  );
+
+  try {
+    await new Promise((r) => setTimeout(r, 35));
+    assert.equal(rollovers.length, 0);
+
+    // Advance clock past the 15s wall-clock boundary
+    fakeNowMs += 600;
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(rollovers.length, 1);
   } finally {
     shutdownAllSse();
   }

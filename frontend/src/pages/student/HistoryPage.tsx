@@ -11,7 +11,6 @@ interface HistoryRecord {
   sessionDate: string
   status: 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED'
   markedAt: string
-  distanceMeters: number | null
   markedBy: string
   overrideReason: string | null
 }
@@ -84,7 +83,7 @@ export function HistoryPage() {
                   <th className="px-4 py-3 font-semibold">Subject</th>
                   <th className="px-4 py-3 font-semibold">Session</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
-                  <th className="px-4 py-3 font-semibold">Distance / Method</th>
+                  <th className="px-4 py-3 font-semibold">Method</th>
                   <th className="px-4 py-3 font-semibold">Notes</th>
                   <th className="px-4 py-3 font-semibold">Time</th>
                 </tr>
@@ -126,11 +125,7 @@ export function HistoryPage() {
                           {rec.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-slate-500">
-                        {rec.distanceMeters !== null
-                          ? `${Math.round(rec.distanceMeters)} m`
-                          : rec.markedBy}
-                      </td>
+                      <td className="px-4 py-3 text-slate-500">{rec.markedBy}</td>
                       <td className="px-4 py-3 text-slate-500">{rec.overrideReason ?? '-'}</td>
                       <td className="px-4 py-3 text-slate-500">
                         {new Date(rec.markedAt).toLocaleString()}

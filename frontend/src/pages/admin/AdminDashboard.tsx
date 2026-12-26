@@ -9,7 +9,8 @@ import {
   Users,
 } from 'lucide-react'
 import { DashboardLayout } from '../../components/DashboardLayout'
-import { API_BASE_URL, api, getApiErrorMessage } from '../../lib/api'
+import { api, getApiErrorMessage } from '../../lib/api'
+import { downloadExcelBlob } from '../../lib/download'
 
 interface OverviewMetrics {
   teacherCount: number
@@ -58,6 +59,7 @@ export function AdminDashboard() {
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null)
   const [activeSessions, setActiveSessions] = useState<ActiveSession[]>([])
   const [loading, setLoading] = useState(true)
+  const [exporting, setExporting] = useState(false)
   const [banner, setBanner] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   useEffect(() => {
@@ -96,6 +98,18 @@ export function AdminDashboard() {
       })
     } catch (err) {
       setBanner({ kind: 'err', text: getApiErrorMessage(err, 'Failed to send alerts') })
+    }
+  }
+
+  const handleExportBranch = async () => {
+    setExporting(true)
+    setBanner(null)
+    try {
+      await downloadExcelBlob('/admin/reports/export', 'branch-attendance-report.xlsx')
+    } catch (err) {
+      setBanner({ kind: 'err', text: getApiErrorMessage(err, 'Failed to export branch Excel') })
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -190,13 +204,15 @@ export function AdminDashboard() {
               <MailWarning className="h-4 w-4" />
               Send &lt;75% Alerts
             </button>
-            <a
-              href={`${API_BASE_URL}/admin/reports/export`}
-              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            <button
+              type="button"
+              onClick={() => void handleExportBranch()}
+              disabled={exporting}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
             >
               <Download className="h-4 w-4" />
-              Export Branch Excel
-            </a>
+              {exporting ? 'Exporting...' : 'Export Branch Excel'}
+            </button>
           </div>
         </div>
 

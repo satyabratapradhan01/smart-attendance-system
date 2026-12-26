@@ -17,10 +17,14 @@ const app = express();
 app.set("trust proxy", env.TRUST_PROXY);
 app.disable("x-powered-by");
 
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" },
+  }),
+);
 app.use(
   cors({
-    origin: [env.CLIENT_URL],
+    origin: [...env.ALLOWED_ORIGINS],
     credentials: true,
   }),
 );

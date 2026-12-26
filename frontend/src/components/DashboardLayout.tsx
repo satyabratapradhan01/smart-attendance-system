@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
@@ -16,12 +16,12 @@ import {
   LogOut,
   Menu,
   QrCode,
-  ShieldCheck,
   Users,
   X,
 } from 'lucide-react'
+import { BrandLogo } from './BrandLogo'
 import { useAuth } from '../context/useAuth'
-import { api } from '../lib/api'
+import { api, getApiErrorMessage } from '../lib/api'
 
 interface NotificationItem {
   id: string
@@ -55,6 +55,31 @@ export function DashboardLayout({
   const [bellOpen, setBellOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationItem[]>([])
   const [loadingNotifs, setLoadingNotifs] = useState(false)
+  const [notifError, setNotifError] = useState<string | null>(null)
+  const bellContainerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!bellOpen) return
+    const onMouseDown = (event: MouseEvent) => {
+      if (
+        bellContainerRef.current &&
+        !bellContainerRef.current.contains(event.target as Node)
+      ) {
+        setBellOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setBellOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [bellOpen])
 
   const navItems: NavItem[] =
     user?.role === 'ADMIN'
@@ -81,18 +106,26 @@ export function DashboardLayout({
     setBellOpen(nextOpen)
     if (nextOpen) {
       setLoadingNotifs(true)
+      setNotifError(null)
       void api
         .get<{ success: boolean; notifications: NotificationItem[] }>('/notifications')
         .then((res) => setNotifications(res.data.notifications))
-        .catch(() => undefined)
+        .catch((err) =>
+          setNotifError(getApiErrorMessage(err, 'Failed to load notifications')),
+        )
         .finally(() => setLoadingNotifs(false))
     }
   }
 
   const handleMarkAllRead = async () => {
-    await api.post('/notifications/read-all')
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
-    await refreshUser()
+    setNotifError(null)
+    try {
+      await api.post('/notifications/read-all')
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })))
+      await refreshUser()
+    } catch (err) {
+      setNotifError(getApiErrorMessage(err, 'Failed to mark notifications as read'))
+    }
   }
 
   const handleLogout = async () => {
@@ -124,13 +157,11 @@ export function DashboardLayout({
       >
         <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4">
           <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
+            <BrandLogo size={36} className="shadow-sm rounded-[10px]" />
             {!collapsed && (
               <div className="truncate">
                 <span className="block text-sm font-bold tracking-tight text-slate-900">
-                  AttendPulse
+                  Grow Tech
                 </span>
                 <span className="block text-[11px] font-medium text-slate-500">
                   Zero-Proxy QR
@@ -244,7 +275,7 @@ export function DashboardLayout({
             )}
 
             {/* Notification Bell */}
-            <div className="relative">
+            <div ref={bellContainerRef} className="relative">
               <button
                 type="button"
                 onClick={handleToggleBell}
@@ -273,6 +304,11 @@ export function DashboardLayout({
                     </button>
                   </div>
                   <div className="max-h-72 divide-y divide-slate-100 overflow-y-auto">
+                    {notifError && (
+                      <div className="border-b border-rose-100 bg-rose-50 px-4 py-2 text-xs text-rose-700">
+                        {notifError}
+                      </div>
+                    )}
                     {loadingNotifs ? (
                       <p className="p-4 text-center text-xs text-slate-500">Loading...</p>
                     ) : notifications.length === 0 ? (

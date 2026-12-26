@@ -6,13 +6,11 @@ import {
   ArrowLeft,
   Camera,
   CheckCircle2,
-  MapPin,
   ShieldAlert,
   Smartphone,
 } from 'lucide-react'
 import { useAuth } from '../../context/useAuth'
 import { useDeviceId } from '../../hooks/useDeviceId'
-import { useGeolocation } from '../../hooks/useGeolocation'
 import { api, getApiErrorMessage } from '../../lib/api'
 
 type ScanResultState =
@@ -21,7 +19,6 @@ type ScanResultState =
   | {
       kind: 'success'
       status: string
-      distanceMeters: number
       deviceNewlyBound: boolean
     }
   | { kind: 'error'; message: string }
@@ -30,24 +27,19 @@ export function ScanPage() {
   const navigate = useNavigate()
   const { refreshUser } = useAuth()
   const deviceId = useDeviceId()
-  const { coords, error: gpsError, refresh: refreshGps } = useGeolocation()
 
   const [cameraError, setCameraError] = useState<string | null>(null)
   const [result, setResult] = useState<ScanResultState>({ kind: 'idle' })
   const [manualQr, setManualQr] = useState('')
   const [showManual, setShowManual] = useState(false)
   const submittingRef = useRef(false)
+  const scanLockedRef = useRef(false)
+  const lifecycleRef = useRef<Promise<void>>(Promise.resolve())
+  const isSecureContext = typeof window === 'undefined' ? true : window.isSecureContext
 
   const submitScannedToken = useCallback(
     async (qrToken: string) => {
-      if (submittingRef.current) return
-      if (!coords) {
-        setResult({
-          kind: 'error',
-          message: 'Waiting for GPS location lock. Please allow location access.',
-        })
-        return
-      }
+      if (submittingRef.current || scanLockedRef.current) return
 
       submittingRef.current = true
       setResult({ kind: 'submitting' })
@@ -55,18 +47,16 @@ export function ScanPage() {
       try {
         const res = await api.post<{
           deviceNewlyBound: boolean
-          record: { status: string; distanceMeters: number }
+          record: { status: string }
         }>('/attendance/mark', {
           qrToken,
           deviceId,
-          latitude: coords.latitude,
-          longitude: coords.longitude,
         })
 
+        scanLockedRef.current = true
         setResult({
           kind: 'success',
           status: res.data.record.status,
-          distanceMeters: res.data.record.distanceMeters,
           deviceNewlyBound: res.data.deviceNewlyBound,
         })
         await refreshUser()
@@ -79,43 +69,87 @@ export function ScanPage() {
         submittingRef.current = false
       }
     },
-    [coords, deviceId, refreshUser],
+    [deviceId, refreshUser],
   )
 
-  useEffect(() => {
-    let mounted = true
-    const scanner = new Html5Qrcode('qr-reader-viewport')
+  const submitRef = useRef(submitScannedToken)
 
-    scanner
-      .start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        (decodedText) => {
-          if (mounted && !submittingRef.current) {
-            void submitScannedToken(decodedText)
+  useEffect(() => {
+    submitRef.current = submitScannedToken
+  }, [submitScannedToken])
+
+  useEffect(() => {
+    let cancelled = false
+    let scanner: Html5Qrcode | null = null
+
+    const timer = window.setTimeout(() => {
+      if (cancelled) return
+
+      lifecycleRef.current = lifecycleRef.current.then(async () => {
+        if (cancelled) return
+        const viewport = document.getElementById('qr-reader-viewport')
+        if (viewport) {
+          viewport.innerHTML = ''
+        }
+
+        const instance = new Html5Qrcode('qr-reader-viewport')
+        scanner = instance
+
+        try {
+          await instance.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 250, height: 250 } },
+            (decodedText) => {
+              if (!cancelled && !submittingRef.current && !scanLockedRef.current) {
+                void submitRef.current(decodedText)
+              }
+            },
+            () => undefined,
+          )
+          if (cancelled && instance.isScanning) {
+            await instance.stop().catch(() => undefined)
+            instance.clear()
           }
-        },
-        () => undefined,
-      )
-      .catch(() => {
-        if (mounted) {
-          setCameraError('Camera unavailable or permission denied. Use manual payload below.')
-          setShowManual(true)
+        } catch {
+          if (!cancelled) {
+            setCameraError(
+              'Camera unavailable or permission denied. Use manual payload below.',
+            )
+            setShowManual(true)
+          }
         }
       })
+    }, 0)
 
     return () => {
-      mounted = false
-      if (scanner.isScanning) {
-        void scanner.stop().catch(() => undefined)
-      }
+      cancelled = true
+      window.clearTimeout(timer)
+      lifecycleRef.current = lifecycleRef.current.then(async () => {
+        if (scanner?.isScanning) {
+          await scanner.stop().catch(() => undefined)
+          try {
+            scanner.clear()
+          } catch {
+            // ignore clear errors if DOM already unmounted
+          }
+        }
+        const viewport = document.getElementById('qr-reader-viewport')
+        if (viewport) {
+          viewport.innerHTML = ''
+        }
+      })
     }
-  }, [submitScannedToken])
+  }, [])
 
   const handleManualSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (!manualQr.trim()) return
     await submitScannedToken(manualQr.trim())
+  }
+
+  const handleResetScan = () => {
+    scanLockedRef.current = false
+    setResult({ kind: 'idle' })
   }
 
   return (
@@ -140,28 +174,21 @@ export function ScanPage() {
       </header>
 
       <div className="flex flex-wrap items-center justify-center gap-2 bg-slate-900 px-4 py-2.5 text-xs">
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium ${
-            coords ? 'bg-emerald-500/15 text-emerald-300' : 'bg-amber-500/15 text-amber-300'
-          }`}
-        >
-          <MapPin className="h-3.5 w-3.5" />
-          {coords ? `GPS Ready (±${coords.accuracy}m)` : 'Acquiring GPS...'}
-        </span>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-500/15 px-3 py-1 font-medium text-indigo-300">
           <Smartphone className="h-3.5 w-3.5" />
           Device: {deviceId.slice(0, 12)}...
         </span>
-        {gpsError && (
-          <button
-            type="button"
-            onClick={refreshGps}
-            className="rounded-full bg-rose-500/20 px-3 py-1 font-medium text-rose-300 underline"
-          >
-            {gpsError} (Retry)
-          </button>
-        )}
       </div>
+
+      {!isSecureContext && (
+        <div
+          role="alert"
+          className="mx-auto mt-3 w-[calc(100%-2rem)] max-w-md rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs text-amber-200"
+        >
+          Camera scanning requires HTTPS (or <code className="font-mono">localhost</code>). Open this
+          page over HTTPS when testing on a mobile device over Wi-Fi.
+        </div>
+      )}
 
       {/* Instant Status Toast */}
       {result.kind === 'success' && (
@@ -174,16 +201,25 @@ export function ScanPage() {
             <div className="flex-1">
               <p className="text-sm font-bold text-white">Attendance Marked: {result.status}</p>
               <p className="mt-0.5 text-xs text-emerald-200">
-                Verified {Math.round(result.distanceMeters)}m from class.
+                QR token &amp; device verified.
                 {result.deviceNewlyBound ? ' Device bound to your account.' : ''}
               </p>
-              <button
-                type="button"
-                onClick={() => navigate('/student')}
-                className="mt-3 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-              >
-                Back to Dashboard
-              </button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate('/student')}
+                  className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                >
+                  Back to Dashboard
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetScan}
+                  className="rounded-lg border border-emerald-400/40 bg-emerald-950/50 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-900/60"
+                >
+                  Scan Again
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -218,7 +254,7 @@ export function ScanPage() {
 
           {result.kind === 'submitting' && (
             <div className="rounded-xl border border-indigo-500/40 bg-indigo-600/20 p-3 text-center text-xs font-medium text-indigo-200">
-              Verifying HMAC token, device binding & geofence...
+              Verifying HMAC token &amp; device binding...
             </div>
           )}
 

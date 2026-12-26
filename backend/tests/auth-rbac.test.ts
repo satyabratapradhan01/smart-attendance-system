@@ -266,6 +266,47 @@ test("Google ID token login verifies email, marks verified, and binds deviceId o
   assert.equal(result.user.boundDeviceId, "dev-google-1234");
 });
 
+test("Teachers can log in via Google Auth and Email OTP without device binding or student device collisions", async () => {
+  const { store, user } = createInMemoryAuthStore({
+    id: "tch_1",
+    email: "teacher1@main.edu",
+    fullName: "Prof. Marcus Sterling",
+    role: "TEACHER",
+    rollNumber: null,
+    employeeId: "TCH-101",
+    classGroup: null,
+  });
+
+  // Pass a deviceId already owned by another student ("dev-other-9999")
+  const googleResult = await authenticateWithGoogle(
+    { idToken: "valid-teacher-token-placeholder", deviceId: "dev-other-9999" },
+    {
+      store,
+      verifyGoogleToken: async () => ({
+        email: "teacher1@main.edu",
+        emailVerified: true,
+      }),
+    },
+  );
+  assert.equal(googleResult.deviceNewlyBound, false);
+  assert.equal(googleResult.user.boundDeviceId, null);
+  assert.equal(user.boundDeviceId, null);
+
+  await sendLoginOtp("teacher1@main.edu", {
+    store,
+    generateOtp: () => "778899",
+    dispatchEmail: async () => ({ delivered: true, mode: "smtp" }),
+  });
+
+  const otpResult = await verifyLoginOtp(
+    { email: "teacher1@main.edu", otp: "778899", deviceId: "dev-other-9999" },
+    { store },
+  );
+  assert.equal(otpResult.deviceNewlyBound, false);
+  assert.equal(otpResult.user.role, "TEACHER");
+  assert.equal(otpResult.user.boundDeviceId, null);
+});
+
 test("HTTP auth endpoints enforce Zod validation, OTP rate-limit headers, HttpOnly cookie on logout, and auth guard on /me", async () => {
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));

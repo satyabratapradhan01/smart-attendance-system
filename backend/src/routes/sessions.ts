@@ -6,8 +6,6 @@ import {
   getSessionDetails,
   getSessionHistory,
   getTeacherSubjects,
-  overrideSchema,
-  overrideSessionStudent,
   startSession,
   startSessionSchema,
   streamSession,
@@ -47,14 +45,6 @@ router.post(
   startSession,
 );
 
-router.post(
-  "/sessions",
-  authenticate,
-  requireRole("TEACHER"),
-  validateBody(startSessionSchema),
-  startSession,
-);
-
 router.get(
   "/sessions/:id",
   authenticate,
@@ -74,14 +64,6 @@ router.post(
   authenticate,
   requireRole("TEACHER"),
   closeSession,
-);
-
-router.post(
-  "/sessions/:id/override",
-  authenticate,
-  requireRole("TEACHER", "ADMIN"),
-  validateBody(overrideSchema),
-  overrideSessionStudent,
 );
 
 router.get(

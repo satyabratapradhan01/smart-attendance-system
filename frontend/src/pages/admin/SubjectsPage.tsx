@@ -1,8 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { BookOpen, Trash2 } from 'lucide-react'
+import { BookOpen, Trash2, UserPlus, Users, X } from 'lucide-react'
 import { DashboardLayout } from '../../components/DashboardLayout'
 import { api, getApiErrorMessage } from '../../lib/api'
+
+interface EnrolledStudentItem {
+  id: string
+  fullName: string
+  email: string
+  rollNumber: string | null
+  classRoom: { id: string; name: string } | null
+}
+
+interface SubjectEnrollmentState {
+  subject: { id: string; code: string; name: string; classRoom: { id: string; name: string } }
+  enrolledStudents: EnrolledStudentItem[]
+  availableStudents: EnrolledStudentItem[]
+}
 
 interface SubjectItem {
   id: string
@@ -31,6 +45,11 @@ export function SubjectsPage() {
   const [classId, setClassId] = useState('')
   const [teacherId, setTeacherId] = useState('')
   const [credits, setCredits] = useState('4')
+
+  const [enrollmentModal, setEnrollmentModal] = useState<SubjectEnrollmentState | null>(null)
+  const [loadingEnrollments, setLoadingEnrollments] = useState(false)
+  const [selectedStudentId, setSelectedStudentId] = useState('')
+  const [enrollmentError, setEnrollmentError] = useState<string | null>(null)
 
   const reload = useCallback(async () => {
     try {
@@ -98,6 +117,53 @@ export function SubjectsPage() {
       await reload()
     } catch (err) {
       setBanner({ kind: 'err', text: getApiErrorMessage(err, 'Cannot delete subject') })
+    }
+  }
+
+  const loadEnrollmentsModal = async (subjectId: string) => {
+    setLoadingEnrollments(true)
+    setEnrollmentError(null)
+    try {
+      const res = await api.get<SubjectEnrollmentState & { success: boolean }>(
+        `/admin/subjects/${subjectId}/enrollments`,
+      )
+      setEnrollmentModal({
+        subject: res.data.subject,
+        enrolledStudents: res.data.enrolledStudents,
+        availableStudents: res.data.availableStudents,
+      })
+      setSelectedStudentId(res.data.availableStudents[0]?.id ?? '')
+    } catch (err) {
+      setBanner({ kind: 'err', text: getApiErrorMessage(err, 'Failed to load enrollments') })
+    } finally {
+      setLoadingEnrollments(false)
+    }
+  }
+
+  const handleEnrollStudent = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!enrollmentModal || !selectedStudentId) return
+    setEnrollmentError(null)
+    try {
+      await api.post(`/admin/subjects/${enrollmentModal.subject.id}/enrollments`, {
+        studentId: selectedStudentId,
+      })
+      await Promise.all([loadEnrollmentsModal(enrollmentModal.subject.id), reload()])
+    } catch (err) {
+      setEnrollmentError(getApiErrorMessage(err, 'Failed to enroll student'))
+    }
+  }
+
+  const handleUnenrollStudent = async (studentId: string) => {
+    if (!enrollmentModal) return
+    setEnrollmentError(null)
+    try {
+      await api.delete(
+        `/admin/subjects/${enrollmentModal.subject.id}/enrollments/${studentId}`,
+      )
+      await Promise.all([loadEnrollmentsModal(enrollmentModal.subject.id), reload()])
+    } catch (err) {
+      setEnrollmentError(getApiErrorMessage(err, 'Failed to unenroll student'))
     }
   }
 
@@ -255,14 +321,24 @@ export function SubjectsPage() {
                       </td>
                       <td className="px-4 py-3 text-slate-600">{sub._count.enrollments}</td>
                       <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void handleDelete(sub.id)}
-                          className="rounded-md p-1 text-rose-600 hover:bg-rose-50"
-                          aria-label={`Delete ${sub.code}`}
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void loadEnrollmentsModal(sub.id)}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                          >
+                            <Users className="h-3 w-3" />
+                            Enrollments
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(sub.id)}
+                            className="rounded-md p-1 text-rose-600 hover:bg-rose-50"
+                            aria-label={`Delete ${sub.code}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -272,6 +348,111 @@ export function SubjectsPage() {
           </div>
         </div>
       </div>
+
+      {enrollmentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Manage Enrollments — {enrollmentModal.subject.code}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {enrollmentModal.subject.name} • {enrollmentModal.subject.classRoom.name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEnrollmentModal(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                aria-label="Close enrollment modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {enrollmentError && (
+              <div className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                {enrollmentError}
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => void handleEnrollStudent(e)}
+              className="mt-4 flex flex-wrap items-center gap-2"
+            >
+              <select
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                disabled={enrollmentModal.availableStudents.length === 0}
+                className="min-w-0 flex-1 rounded-lg border border-slate-200 px-3 py-2 text-xs"
+              >
+                {enrollmentModal.availableStudents.length === 0 ? (
+                  <option value="">All active branch students are enrolled</option>
+                ) : (
+                  enrollmentModal.availableStudents.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.rollNumber ?? 'No Roll'} — {st.fullName} (
+                      {st.classRoom?.name ?? 'Unassigned'})
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="submit"
+                disabled={enrollmentModal.availableStudents.length === 0 || !selectedStudentId}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+              >
+                <UserPlus className="h-3.5 w-3.5" />
+                Enroll
+              </button>
+            </form>
+
+            <div className="mt-4 max-h-72 overflow-y-auto rounded-xl border border-slate-200">
+              {loadingEnrollments ? (
+                <p className="p-4 text-center text-xs text-slate-500">Refreshing enrollments...</p>
+              ) : enrollmentModal.enrolledStudents.length === 0 ? (
+                <p className="p-4 text-center text-xs text-slate-500">
+                  No students enrolled in this subject yet.
+                </p>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Roll No</th>
+                      <th className="px-3 py-2 font-semibold">Student</th>
+                      <th className="px-3 py-2 font-semibold">Class</th>
+                      <th className="px-3 py-2 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {enrollmentModal.enrolledStudents.map((st) => (
+                      <tr key={st.id}>
+                        <td className="px-3 py-2 font-mono text-slate-700">
+                          {st.rollNumber ?? '-'}
+                        </td>
+                        <td className="px-3 py-2 font-medium text-slate-900">{st.fullName}</td>
+                        <td className="px-3 py-2 text-slate-500">
+                          {st.classRoom?.name ?? '-'}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <button
+                            type="button"
+                            onClick={() => void handleUnenrollStudent(st.id)}
+                            className="rounded-md border border-rose-200 px-2 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50"
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </DashboardLayout>
   )
 }

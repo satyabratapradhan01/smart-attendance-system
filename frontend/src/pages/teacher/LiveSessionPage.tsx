@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
-  MapPin,
   Radio,
   ShieldAlert,
   Users,
@@ -23,7 +22,7 @@ interface CheckedInRecord {
   rollNumber: string | null
   status: 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED'
   markedAt: string
-  distanceMeters: number | null
+  markedBy?: string
 }
 
 interface SessionDetailsResponse {
@@ -31,7 +30,6 @@ interface SessionDetailsResponse {
     id: string
     title: string | null
     status: 'ACTIVE' | 'CLOSED'
-    radiusMeters: number
     closedAt: string | null
     subject: { id: string; code: string; name: string }
     classRoom: { id: string; name: string }
@@ -91,16 +89,24 @@ export function LiveSessionPage() {
 
   useEffect(() => {
     if (details?.session.status !== 'ACTIVE') return
-    const timer = window.setInterval(() => {
-      setSecondsLeft((prev) => (prev <= 1 ? QR_WINDOW_SECONDS : prev - 1))
-    }, 1000)
+    const tick = () => {
+      const remaining =
+        QR_WINDOW_SECONDS -
+        Math.floor((Date.now() % (QR_WINDOW_SECONDS * 1000)) / 1000)
+      setSecondsLeft(Math.max(1, remaining))
+    }
+    tick()
+    const timer = window.setInterval(tick, 250)
     return () => window.clearInterval(timer)
   }, [details?.session.status])
 
   const { streamStatus } = useSSE(id, details?.session.status === 'ACTIVE', {
     onQrRefresh: (nextQr) => {
       setQr(nextQr)
-      setSecondsLeft(nextQr.expiresInSeconds)
+      const remaining =
+        QR_WINDOW_SECONDS -
+        Math.floor((Date.now() % (QR_WINDOW_SECONDS * 1000)) / 1000)
+      setSecondsLeft(Math.max(1, remaining))
     },
     onAttendanceMarked: (payload) => {
       setRecords((prev) => {
@@ -113,7 +119,7 @@ export function LiveSessionPage() {
             rollNumber: payload.rollNumber,
             status: payload.status,
             markedAt: payload.markedAt,
-            distanceMeters: payload.distanceMeters,
+            markedBy: payload.markedBy,
           },
           ...rest,
         ]
@@ -182,12 +188,6 @@ export function LiveSessionPage() {
           </button>
 
           <div className="flex items-center gap-2">
-            {details && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700">
-                <MapPin className="h-3.5 w-3.5 text-indigo-600" />
-                Geofence: {details.session.radiusMeters}m
-              </span>
-            )}
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${
                 streamStatus === 'live'
@@ -340,7 +340,7 @@ export function LiveSessionPage() {
                       <th className="px-4 py-2.5 font-semibold">Roll No</th>
                       <th className="px-4 py-2.5 font-semibold">Student</th>
                       <th className="px-4 py-2.5 font-semibold">Status</th>
-                      <th className="px-4 py-2.5 font-semibold">Distance</th>
+                      <th className="px-4 py-2.5 font-semibold">Method</th>
                       <th className="px-4 py-2.5 font-semibold">Time</th>
                     </tr>
                   </thead>
@@ -374,9 +374,9 @@ export function LiveSessionPage() {
                             </span>
                           </td>
                           <td className="px-4 py-2.5 text-slate-500">
-                            {rec.distanceMeters !== null
-                              ? `${Math.round(rec.distanceMeters)}m`
-                              : 'Override'}
+                            {rec.markedBy === 'TEACHER_OVERRIDE' || rec.markedBy === 'ADMIN_OVERRIDE'
+                              ? 'Override'
+                              : 'QR Scan'}
                           </td>
                           <td className="px-4 py-2.5 text-slate-500">
                             {new Date(rec.markedAt).toLocaleTimeString()}

@@ -39,12 +39,18 @@ declare global {
   }
 }
 
-export function signAuthToken(claims: AuthClaims): string {
+export function signAuthToken(
+  claims: AuthClaims,
+  expiresIn: SignOptions["expiresIn"] = env.JWT_EXPIRES_IN as Exclude<
+    SignOptions["expiresIn"],
+    undefined
+  >,
+): string {
   const options: SignOptions = {
     algorithm: "HS256",
     issuer: env.JWT_ISSUER,
     audience: env.JWT_AUDIENCE,
-    expiresIn: env.JWT_EXPIRES_IN as Exclude<SignOptions["expiresIn"], undefined>,
+    expiresIn,
   };
 
   return jwt.sign(
@@ -92,13 +98,17 @@ export function verifyAuthToken(token: string): AuthClaims {
   };
 }
 
-export function setAuthCookie(res: Response, token: string): void {
+export function setAuthCookie(
+  res: Response,
+  token: string,
+  maxAgeMs: number = 8 * 60 * 60 * 1000,
+): void {
   res.cookie(AUTH_COOKIE_NAME, token, {
     httpOnly: true,
     secure: env.COOKIE_SECURE,
     sameSite: "lax",
     path: "/",
-    maxAge: 8 * 60 * 60 * 1000,
+    maxAge: maxAgeMs,
   });
 }
 

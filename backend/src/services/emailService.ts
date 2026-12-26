@@ -17,7 +17,11 @@ export async function sendEmail(
   message: EmailMessage,
 ): Promise<EmailDispatchResult> {
   if (!env.SMTP_HOST) {
-    // SMTP not configured in local dev; keep non-blocking and avoid logging secrets.
+    if (env.NODE_ENV === "development") {
+      console.info(
+        `[DEV EMAIL PREVIEW] to=${message.to} subject="${message.subject}"\n${message.text}`,
+      );
+    }
     return { delivered: false, mode: "logged" };
   }
 

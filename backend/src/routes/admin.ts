@@ -14,16 +14,20 @@ import {
   deleteDepartment,
   deleteSubject,
   deleteUser,
+  enrollStudentInSubject,
+  enrollStudentSchema,
   exportBranchReport,
   getAcademics,
   getAnalytics,
   getOverview,
   listClasses,
   listDepartments,
+  listSubjectEnrollments,
   listSubjects,
   listUsers,
   resetStudentDevice,
   sendLowAttendanceAlerts,
+  unenrollStudentFromSubject,
   updateClass,
   updateClassSchema,
   updateDepartment,
@@ -118,6 +122,13 @@ router.get("/subjects", listSubjects);
 router.post("/subjects", validateBody(createSubjectSchema), createSubject);
 router.patch("/subjects/:id", validateBody(updateSubjectSchema), updateSubject);
 router.delete("/subjects/:id", deleteSubject);
+router.get("/subjects/:id/enrollments", listSubjectEnrollments);
+router.post(
+  "/subjects/:id/enrollments",
+  validateBody(enrollStudentSchema),
+  enrollStudentInSubject,
+);
+router.delete("/subjects/:id/enrollments/:studentId", unenrollStudentFromSubject);
 
 // Users CRUD & Device Reset
 router.get("/users", listUsers);

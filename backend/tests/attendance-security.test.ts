@@ -6,10 +6,11 @@ import type { Response } from "express";
 import app from "../src/app.js";
 import {
   AUTH_COOKIE_NAME,
-  createRequireAuth,
+  createAuthMiddleware,
   signAuthToken,
   verifyAuthToken,
-} from "../src/middleware/auth.js";
+} from "../src/middleware/auth.middleware.js";
+import { requireRole } from "../src/middleware/rbac.middleware.js";
 import {
   AttendanceMarkError,
   DuplicateAttendanceError,
@@ -18,7 +19,7 @@ import {
   type SessionForMark,
   type StudentContext,
 } from "../src/services/attendanceMarkService.js";
-import { buildAttendanceWorkbookBuffer } from "../src/services/excelExportService.js";
+import { buildAttendanceWorkbookBuffer } from "../src/services/excel.service.js";
 import {
   addClient,
   broadcastToSession,
@@ -26,7 +27,6 @@ import {
   removeSession,
   shutdownAllSse,
 } from "../src/services/sse.service.js";
-import { haversineDistanceMeters } from "../src/services/geo.service.js";
 import {
   QR_WINDOW_MS,
   generateQrToken,
@@ -70,18 +70,6 @@ test("QR HMAC token verifies current 15s window and 3s grace buffer only", () =>
   assert.equal(tampered.reason, "INVALID_SIGNATURE");
 });
 
-test("Haversine geofence calculation returns accurate meter distances", () => {
-  assert.equal(haversineDistanceMeters(28.6139, 77.209, 28.6139, 77.209), 0);
-
-  // ~0.001 degree latitude is ~111.19 meters
-  const dist111 = haversineDistanceMeters(28.6139, 77.209, 28.6149, 77.209);
-  assert.ok(dist111 > 105 && dist111 < 115, `Unexpected distance ${dist111}`);
-
-  // ~0.0003 degree latitude is ~33.3 meters (inside 50m classroom radius)
-  const dist33 = haversineDistanceMeters(28.6139, 77.209, 28.6142, 77.209);
-  assert.ok(dist33 > 30 && dist33 < 38, `Unexpected distance ${dist33}`);
-});
-
 function createInMemoryMarkStore(
   sessionOverride: Partial<SessionForMark> = {},
 ): {
@@ -101,9 +89,6 @@ function createInMemoryMarkStore(
     classId: "cls_cs3a",
     status: "ACTIVE",
     qrSecret: TEST_SECRET,
-    latitude: 28.6139,
-    longitude: 77.209,
-    radiusMeters: 50,
     lateAfterMinutes: 10,
     startedAt: new Date(1_700_000_000_000),
     ...sessionOverride,
@@ -142,7 +127,6 @@ function createInMemoryMarkStore(
         studentId: data.studentId,
         status: data.status,
         markedAt: data.markedAt,
-        distanceMeters: data.distanceMeters,
       };
     },
     async getSessionAttendanceSummary(sessionId) {
@@ -184,8 +168,6 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
           window: validQr.window - 2,
           signature: validQr.signature,
           deviceId: "dev-12345678",
-          latitude: 28.6139,
-          longitude: 77.209,
         },
         { store: expiredCtx.store, now: () => nowMs, qrSecret: TEST_SECRET },
       ),
@@ -194,7 +176,7 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
   );
   assert.deepEqual(expiredCtx.calls, []);
 
-  // 2. Closed session fails with 409 before device binding or geofence
+  // 2. Closed session fails with 409 before device binding
   const closedCtx = createInMemoryMarkStore({ status: "CLOSED" });
   await assert.rejects(
     () =>
@@ -205,8 +187,6 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
           window: validQr.window,
           signature: validQr.signature,
           deviceId: "dev-12345678",
-          latitude: 28.6139,
-          longitude: 77.209,
         },
         { store: closedCtx.store, now: () => nowMs, qrSecret: TEST_SECRET },
       ),
@@ -228,8 +208,6 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
           window: validQr.window,
           signature: validQr.signature,
           deviceId: "dev-friend-phone",
-          latitude: 28.6139,
-          longitude: 77.209,
         },
         { store: mismatchCtx.store, now: () => nowMs, qrSecret: TEST_SECRET },
       ),
@@ -239,29 +217,7 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
       err.code === "DEVICE_MISMATCH",
   );
 
-  // 4. Outside GPS geofence rejected with 403 OUTSIDE_GEOFENCE
-  const geoCtx = createInMemoryMarkStore();
-  await assert.rejects(
-    () =>
-      markAttendance(
-        { ...student, boundDeviceId: "dev-12345678" },
-        {
-          sessionId: "ses_live_1",
-          window: validQr.window,
-          signature: validQr.signature,
-          deviceId: "dev-12345678",
-          latitude: 28.616, // >200m away
-          longitude: 77.209,
-        },
-        { store: geoCtx.store, now: () => nowMs, qrSecret: TEST_SECRET },
-      ),
-    (err: unknown) =>
-      err instanceof AttendanceMarkError &&
-      err.statusCode === 403 &&
-      err.code === "OUTSIDE_GEOFENCE",
-  );
-
-  // 5. Valid first scan binds device, inserts PRESENT, emits SSE, and blocks duplicate scan
+  // 4. Valid first scan binds device, inserts PRESENT, emits SSE, and blocks duplicate scan
   const okCtx = createInMemoryMarkStore();
   const sseEvents: Array<{ sessionId: string; payload: unknown }> = [];
   const firstResult = await markAttendance(
@@ -271,8 +227,6 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
       window: validQr.window,
       signature: validQr.signature,
       deviceId: "dev-12345678",
-      latitude: 28.614,
-      longitude: 77.209,
     },
     {
       store: okCtx.store,
@@ -297,8 +251,6 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
           window: validQr.window,
           signature: validQr.signature,
           deviceId: "dev-12345678",
-          latitude: 28.614,
-          longitude: 77.209,
         },
         { store: okCtx.store, now: () => nowMs, qrSecret: TEST_SECRET },
       ),
@@ -308,7 +260,7 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
       err.code === "DUPLICATE_ATTENDANCE",
   );
 
-  // 6. Scan after lateAfterMinutes marks LATE
+  // 5. Scan after lateAfterMinutes marks LATE
   const lateNowMs = 1_700_000_000_000 + 12 * 60 * 1000;
   const lateQr = generateQrToken("ses_live_1", TEST_SECRET, lateNowMs);
   const lateResult = await markAttendance(
@@ -318,8 +270,6 @@ test("markAttendance enforces exact Zero-Proxy validation order and blocks proxi
       window: lateQr.window,
       signature: lateQr.signature,
       deviceId: "dev-student-2",
-      latitude: 28.6139,
-      longitude: 77.209,
     },
     {
       store: okCtx.store,
@@ -357,16 +307,14 @@ test("JWT HttpOnly auth signs, verifies, and enforces STUDENT role on POST /api/
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         deviceId: "dev-12345678",
-        latitude: 28.6139,
-        longitude: 77.209,
       }),
     });
     assert.equal(unauthRes.status, 401);
 
-    // Verify createRequireAuth middleware enforces role === 'STUDENT'
-    const middleware = createRequireAuth({
-      async findActiveUser(userId) {
-        if (userId === "tch_1") {
+    // Verify authenticate + requireRole('STUDENT') rejects TEACHER with 403
+    const authMw = createAuthMiddleware({
+      async findActiveUser(userId, branchId) {
+        if (userId === "tch_1" && branchId === "branch_main") {
           return {
             id: "tch_1",
             branchId: "branch_main",
@@ -384,27 +332,28 @@ test("JWT HttpOnly auth signs, verifies, and enforces STUDENT role on POST /api/
         }
         return null;
       },
-    })(["STUDENT"]);
+    });
+
+    const mockReq = {
+      cookies: { [AUTH_COOKIE_NAME]: teacherToken },
+    } as unknown as Parameters<typeof authMw>[0];
 
     let statusSet = 0;
     let nextCalled = false;
-    await middleware(
-      {
-        cookies: { [AUTH_COOKIE_NAME]: teacherToken },
-      } as unknown as Parameters<typeof middleware>[0],
-      {
-        status(code: number) {
-          statusSet = code;
-          return this;
-        },
-        json() {
-          return this;
-        },
-      } as unknown as Parameters<typeof middleware>[1],
-      () => {
-        nextCalled = true;
+    const mockRes = {
+      status(code: number) {
+        statusSet = code;
+        return this;
       },
-    );
+      json() {
+        return this;
+      },
+    } as unknown as Parameters<typeof authMw>[1];
+
+    await authMw(mockReq, mockRes, () => undefined);
+    requireRole("STUDENT")(mockReq, mockRes, () => {
+      nextCalled = true;
+    });
     assert.equal(statusSet, 403);
     assert.equal(nextCalled, false);
   } finally {
@@ -482,7 +431,6 @@ test("ExcelJS export creates a valid xlsx workbook buffer", async () => {
       studentName: "Aarav Sharma",
       status: "PRESENT",
       markedBy: "QR_SCAN",
-      distanceMeters: 12.4,
       markedAt: "2026-12-26T09:05:00.000Z",
     },
   ]);

@@ -15,6 +15,21 @@ const booleanStringSchema = z.preprocess(
     .optional(),
 );
 
+const originListSchema = z.preprocess(
+  emptyToUndefined,
+  z
+    .string()
+    .trim()
+    .transform((raw) =>
+      raw
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0),
+    )
+    .pipe(z.array(z.string().url()).min(1))
+    .optional(),
+);
+
 const rawEnvSchema = z
   .object({
     NODE_ENV: z.preprocess(
@@ -25,10 +40,8 @@ const rawEnvSchema = z
       emptyToUndefined,
       z.coerce.number().int().min(1).max(65535).default(5000),
     ),
-    CLIENT_URL: z.preprocess(
-      emptyToUndefined,
-      z.string().trim().url().optional(),
-    ),
+    CLIENT_URL: originListSchema,
+    CLIENT_URLS: originListSchema,
     TRUST_PROXY: z.preprocess(
       emptyToUndefined,
       z.coerce.number().int().min(0).max(10).default(0),
@@ -75,8 +88,10 @@ const rawEnvSchema = z
     SMTP_PASS: z.preprocess(emptyToUndefined, z.string().optional()),
     SMTP_FROM: z.preprocess(
       emptyToUndefined,
-      z.string().trim().default("no-reply@smartattendance.local"),
+      z.string().trim().optional(),
     ),
+    EMAIL: z.preprocess(emptyToUndefined, z.string().trim().email().optional()),
+    EMAIL_PASS: z.preprocess(emptyToUndefined, z.string().trim().optional()),
     GOOGLE_CLIENT_ID: z.preprocess(
       emptyToUndefined,
       z.string().trim().min(1).optional(),
@@ -119,6 +134,7 @@ export interface EnvConfig {
   readonly NODE_ENV: "development" | "test" | "production";
   readonly PORT: number;
   readonly CLIENT_URL: string;
+  readonly ALLOWED_ORIGINS: readonly string[];
   readonly TRUST_PROXY: number;
   readonly JSON_BODY_LIMIT: string;
   readonly COOKIE_SECURE: boolean;
@@ -156,10 +172,24 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): EnvConfig {
   }
 
   const data = parsed.data;
+  const primaryOrigins = data.CLIENT_URL ?? ["http://localhost:5173"];
+  const extraOrigins = data.CLIENT_URLS ?? [];
+  const allowedOrigins = Array.from(
+    new Set([...primaryOrigins, ...extraOrigins]),
+  );
+
+  const hasGmailCreds = Boolean(data.EMAIL && data.EMAIL_PASS);
+  const smtpHost = data.SMTP_HOST ?? (hasGmailCreds ? "smtp.gmail.com" : undefined);
+  const smtpUser = data.SMTP_USER ?? (hasGmailCreds ? data.EMAIL : undefined);
+  const smtpPass = data.SMTP_PASS ?? (hasGmailCreds ? data.EMAIL_PASS : undefined);
+  const smtpFrom =
+    data.SMTP_FROM ?? (hasGmailCreds && data.EMAIL ? data.EMAIL : "no-reply@smartattendance.local");
+
   return {
     NODE_ENV: data.NODE_ENV,
     PORT: data.PORT,
-    CLIENT_URL: data.CLIENT_URL ?? "http://localhost:5173",
+    CLIENT_URL: allowedOrigins[0]!,
+    ALLOWED_ORIGINS: allowedOrigins,
     TRUST_PROXY: data.TRUST_PROXY,
     JSON_BODY_LIMIT: data.JSON_BODY_LIMIT,
     COOKIE_SECURE: data.COOKIE_SECURE ?? data.NODE_ENV === "production",
@@ -170,11 +200,11 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): EnvConfig {
     QR_HMAC_SECRET: data.QR_HMAC_SECRET ?? DEV_QR_FALLBACK,
     DATABASE_URL: data.DATABASE_URL,
     MAX_ACTIVE_SESSIONS_PER_BRANCH: data.MAX_ACTIVE_SESSIONS_PER_BRANCH,
-    SMTP_HOST: data.SMTP_HOST,
+    SMTP_HOST: smtpHost,
     SMTP_PORT: data.SMTP_PORT,
-    SMTP_USER: data.SMTP_USER,
-    SMTP_PASS: data.SMTP_PASS,
-    SMTP_FROM: data.SMTP_FROM,
+    SMTP_USER: smtpUser,
+    SMTP_PASS: smtpPass,
+    SMTP_FROM: smtpFrom,
     GOOGLE_CLIENT_ID: data.GOOGLE_CLIENT_ID,
   };
 }
